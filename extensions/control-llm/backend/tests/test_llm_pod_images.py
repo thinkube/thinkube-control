@@ -51,3 +51,22 @@ def test_reconcile_at_start_patches_no_deployment(apps, monkeypatch):
     pods = mgr._reconcile_sync()
     assert [p.deployment_name for p in pods] == ["vllm-inference-tkspark-m"]
     assert apps == []
+
+
+def test_a_pod_being_deleted_is_not_the_deployments_pod(monkeypatch):
+    """A pod with a deletion time runs and is ready until it stops; the pod found is the one that stays."""
+    import kubernetes
+
+    def pod(name, ip, deleting):
+        return SimpleNamespace(
+            metadata=SimpleNamespace(name=name, deletion_timestamp="2026-11-28T10:00:00Z" if deleting else None),
+            status=SimpleNamespace(phase="Running", pod_ip=ip,
+                                   conditions=[SimpleNamespace(type="Ready", status="True")]))
+
+    class Core:
+        def list_namespaced_pod(self, ns, label_selector):
+            return SimpleNamespace(items=[pod("old", "10.0.0.1", True), pod("new", "10.0.0.2", False)])
+
+    monkeypatch.setattr(kubernetes.config, "load_incluster_config", lambda: None)
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", Core)
+    assert LLMPodManager()._find_pod_for_deployment("heads", "x") == ("10.0.0.2", "new", True)

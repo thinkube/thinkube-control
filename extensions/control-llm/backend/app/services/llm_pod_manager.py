@@ -724,6 +724,9 @@ class LLMPodManager:
             pods = v1.list_namespaced_pod(namespace, label_selector=selector)
 
             for pod in pods.items:
+                # A pod being deleted still runs and is ready until it stops: a request sent to it is lost
+                if pod.metadata.deletion_timestamp is not None:
+                    continue
                 if pod.status.phase == "Running" and pod.status.pod_ip:
                     conditions = pod.status.conditions or []
                     ready = any(
