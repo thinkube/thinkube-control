@@ -109,3 +109,20 @@ def test_a_part_whose_base_is_held_in_4_bits_counts_the_bytes_its_entry_gives(li
     held = NS(id="kubexlat/ja-subject-finder", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 20,
               base_weight_bytes=GIB // 2)
     assert lifecycle._shared_memory(held, "tkamd2") == pytest.approx(0.5 + 0.05 + 1.0, abs=0.1)
+
+
+def test_on_shared_memory_the_pods_limit_holds_the_base_files_it_loads(placing, monkeypatch):
+    """A base held in 4 bits is still read from its 16-bit files, through the memory that is the GPU's there."""
+    load, calls = placing
+    held = NS(id="kubexlat/ja-seg", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 20,
+              base_weight_bytes=GIB // 2, state="deployable")
+    monkeypatch.setitem(MODELS, "kubexlat/ja-seg", held)
+    asked = []
+
+    async def sizing(node, target_gb, **_):
+        asked.append(target_gb)
+        return {"fits": True, "pod_mem_limit_gb": 30}
+
+    monkeypatch.setattr(llm_gpu_tracker, "plan_sizing", sizing)
+    load(uma=True)
+    assert asked == [pytest.approx(2 + 0.05 + 1.0, abs=0.1)]

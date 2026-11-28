@@ -559,6 +559,20 @@ class LLMLifecycleManager:
         base_gb = held / (1024 ** 3) if held else (self._weight_gb(base) or 0.0)
         return round(base_gb + own + 1.0, 1)
 
+    def _shared_loading_memory(self, entry, node: str) -> float:
+        """What loading a model on a node's shared pod reads at its peak: _shared_memory, with its base's own weights
+        (its files) in place of the bytes it is held in."""
+        from app.services.llm_model_registry import llm_model_registry
+
+        if getattr(entry, "base_weight_bytes", None) is None or getattr(entry, "base_model", None) is None:
+            return self._shared_memory(entry, node)
+        base = llm_model_registry.get_model(entry.base_model)
+        if base is None:
+            raise ValueError(f"{entry.id}'s base {entry.base_model} is not in the catalogue")
+        held = self._shared_memory(entry, node)
+        return round(held - entry.base_weight_bytes / (1024 ** 3) + (self._weight_gb(base) or 0.0), 1) if (
+            held > (self._weight_gb(entry) or 0.0) + 1.0 + 0.05) else held
+
     async def _shared_pod_gpus(self, backend_type: str, node: str, gpu_count: int, estimated: float) -> dict:
         """What ensure_pod needs to start a node's pod that serves several models, before one more model is
         loaded on it: the GPUs of a new hold when the pod does not run, or nothing when it runs, its hold grown
@@ -609,7 +623,9 @@ class LLMLifecycleManager:
         # On a node whose GPU memory is the system's, the pod's memory limit holds the model, as a vLLM pod's does
         mem_limit = None
         if llm_gpu_tracker.memory_type(node) == "uma":
-            sizing = await llm_gpu_tracker.plan_sizing(node, estimated)
+            # The limit holds the load too: the pod reads its base's files through the system's memory, which is the
+            # GPU's there, so a base held in fewer bytes than its files (base_weight_bytes) is limited by its files
+            sizing = await llm_gpu_tracker.plan_sizing(node, max(estimated, self._shared_loading_memory(entry, node)))
             if not sizing.get("fits"):
                 return ModelLoadResponse(model_id=model_id, state=entry.state,
                                          message=f"Insufficient GPU resources on {node}: {sizing.get('reason')}")
