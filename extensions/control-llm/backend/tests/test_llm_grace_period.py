@@ -87,3 +87,20 @@ def test_discovery_keeps_the_status_and_models_of_a_known_pod(monkeypatch):
     assert d._backends["vllm-tkspark/m"].status == "healthy"
     assert d._backends["vllm-tkspark/m"].models == [MODEL]
     assert d._backends["vllm-tkspark/m"].name == "vLLM (tkspark, m)"
+
+
+def test_a_load_is_timed_from_its_own_start():
+    """A stamp left by an earlier load that ended available does not time the next load out at once."""
+    registry = LLMModelRegistry.__new__(LLMModelRegistry)
+    entry = ModelEntry(id=MODEL, name="35B", server_type=["vllm"], serving_name=MODEL, state=ModelState.loading)
+    entry._loading_since = datetime.utcnow() - timedelta(hours=3)
+    registry._models = {MODEL: entry}
+    registry.update_model_state(MODEL, ModelState.available, "vllm-tkspark/m")
+    assert entry._loading_since is None
+    entry._loading_since = datetime.utcnow() - timedelta(hours=3)
+    registry.update_model_state(MODEL, ModelState.loading, "vllm-tkspark/m")
+    assert entry._loading_since is None
+    stamp = datetime.utcnow()
+    entry._loading_since = stamp
+    registry.update_model_state(MODEL, ModelState.loading, "vllm-tkspark/m")
+    assert entry._loading_since is stamp

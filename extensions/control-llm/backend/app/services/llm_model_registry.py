@@ -307,6 +307,10 @@ class LLMModelRegistry:
         error: Optional[str] = None,
     ):
         if model_id in self._models:
+            # A load's time counts from when it starts: a stamp left by an earlier load, which ended available, would
+            # time the next one out at once
+            if self._models[model_id].state != state:
+                self._models[model_id]._loading_since = None
             self._models[model_id].state = state
             if backend_id is not None:
                 self._models[model_id].backend_id = backend_id
