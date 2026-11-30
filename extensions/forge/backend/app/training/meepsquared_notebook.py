@@ -114,10 +114,11 @@ SHAREGPT_ROLES = {"system": "system", "human": "user", "user": "user", "gpt": "a
 WORD_PARTS = ("tokens", "upos", "xpos", "feats", "lemma", "head", "deprel")
 
 
-def example(row, mapping):
+def example(row, mapping, group_column=None):
     """One row as {"messages": [...]}, {"text": ...}, for Meep²'s task choice {"prompt", "candidates", "target",
     "right", "none"}, or for its task tagging {"tokens", and each label column mapped}; the Datasets extension maps
-    the same way and checks the rows."""
+    the same way and checks the rows. group_column: a column of the dataset a choice training groups its loss by
+    (Meep²'s recipe.train_group_column), kept under its own name."""
     kind, cols = mapping["kind"], mapping["columns"]
     if kind == "words":
         found = {part: list(row[cols[part]]) for part in WORD_PARTS if cols.get(part)}
@@ -132,6 +133,11 @@ def example(row, mapping):
         if cols.get("none"):
             # The index of the candidate that says no candidate applies, for a head with a none output
             found["none"] = int(row[cols["none"]])
+        if group_column is not None:
+            if group_column not in row:
+                raise KeyError(f"recipe.train_group_column is {group_column!r}, and {D['name']} has no column "
+                               f"{group_column!r}: its columns are {sorted(row)}")
+            found[group_column] = row[group_column]
         return found
     if kind == "text":
         return {"text": row[cols["text"]]}
@@ -153,6 +159,10 @@ def example(row, mapping):
     return {"messages": messages}
 
 
+# The column of the training rows a choice training groups its loss by, when the recipe names one
+TRAIN_GROUP_COLUMN = (P["job"].get("recipe") or {}).get("train_group_column")
+
+
 def write(part, name):
     """A split's rows as examples in a JSON Lines file of the run's folder, read
     by Arrow batches so the memory holds one batch; the same rows in the same
@@ -169,7 +179,7 @@ def write(part, name):
     with target.open("w") as f:
         for batch in pq.ParquetFile(source).iter_batches(batch_size=10_000):
             for row in batch.to_pylist():
-                f.write(json.dumps(example(row, D["mapping"]), default=str) + "\n")
+                f.write(json.dumps(example(row, D["mapping"], TRAIN_GROUP_COLUMN), default=str) + "\n")
     print(f"{part['rows']} examples of split {part['split']} in {target}")
     return target
 

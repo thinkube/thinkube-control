@@ -518,7 +518,12 @@
     "running": "Fita al pas {{step}}: {{answered}} de {{rows}} files respostes ({{pct}}%)",
     "runningSince": "va començar a les {{time}}",
     "runningShort": "fita {{pct}}%",
-    "runningLabel": "Files respostes per la fita del pas {{step}}"
+    "runningLabel": "Files respostes per la fita del pas {{step}}",
+    "runningGroups": "Respostes correctes fins ara per grup, fita del pas {{step}}",
+    "group": "Grup",
+    "rightSoFar": "Correctes fins ara",
+    "answeredSoFar": "Respostes fins ara",
+    "rightShare": "Correctes"
   },
   "epochScores": {
     "title": "Puntuacions per època",
@@ -542,5 +547,16 @@
     "curves": "Pèrdua mitjana per finestra de {{steps}} passos",
     "differenceTitle": "Diferència per finestra de {{steps}} passos (per sota de 0: aquesta execució és més baixa)",
     "difference": "Diferència"
+  },
+  "groupLoss": {
+    "title": "Pèrdua per grup d'entrenament",
+    "help": "La pèrdua d'entrenament de cada grup de les files d'entrenament (recipe.train_group_column), tal com Meep² la registra a cada pas de registre. El gràfic mostra la mitjana per finestra dels grups marcats a la taula, com a màxim {{most}}.",
+    "window": "Finestra",
+    "steps": "{{steps}} passos",
+    "shown": "Gràfic",
+    "group": "Grup",
+    "lastMean": "Mitjana dels últims {{steps}} passos",
+    "logged": "Passos registrats",
+    "show": "Mostra {{group}} al gràfic"
   }
 }

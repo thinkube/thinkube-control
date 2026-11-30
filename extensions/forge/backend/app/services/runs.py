@@ -92,7 +92,7 @@ RECIPE_FIELDS = ("rank", "alpha", "dropout", "targets", "learning_rate", "schedu
                  "weight_decay", "experts", "answers_only",
                  # a choice job's (Meep²'s task choice)
                  "choice_head", "head_learning_rate", "candidates_per_pass", "head_only", "set_layers",
-                 "none_output",
+                 "none_output", "train_group_column",
                  # a tagging job's (Meep²'s task tagging)
                  "labels", "words", "bottleneck", "head_dropout", "keep", "average_last", "decode")
 OVERRIDE_FIELDS = ("attention", "liger", "padding_free", "fused_lora", "compile_layers", "checkpointed_layers",
@@ -332,6 +332,8 @@ def meepsquared_job(method: str, steps: Optional[int], epochs: Optional[float], 
         raise ValueError("eval_every is for a run that evaluates; choose an evaluation split or a held-out share")
     if "gpus" in parts["job"] and task != "choice":
         raise ValueError("gpus is a choice run's: an SFT run trains on one GPU")
+    if "train_group_column" in parts["recipe"] and task != "choice":
+        raise ValueError("train_group_column is a choice run's: the column of the training rows its loss is grouped by")
     job.update(parts["job"])
     if milestones is not None:
         # The notebook adds the evaluation's rows and the scorer, which are files on its side

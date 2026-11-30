@@ -21,6 +21,23 @@ describe('MilestoneRunning', () => {
     expect(screen.getByRole('progressbar', { name: 'Rows answered by the milestone at step 1000' })).toBeInTheDocument();
   });
 
+  it('shows the right answers so far by group, a group answered once with its own row', () => {
+    const groups = {
+      'subject?': { right: 900, of: 1000 },
+      '<source>in the sentence?: not a predicate': { right: 3, of: 4 },
+    };
+    render(<MilestoneRunning running={{ ...RUNNING, groups }} updated={UPDATED} />);
+    const table = screen.getByRole('table', { name: 'Right answers so far by group, milestone at step 1000' });
+    expect(table).toHaveTextContent('<source>in the sentence?: not a predicate');
+    expect(table).toHaveTextContent('75.0 %');
+    expect(table).toHaveTextContent('90.0 %');
+  });
+
+  it('shows no group table for a status without the counts by group', () => {
+    render(<MilestoneRunning running={RUNNING} updated={UPDATED} />);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   it('says its share alone in the list of runs', () => {
     render(<MilestoneRunning running={RUNNING} updated={UPDATED} compact />);
     expect(screen.getByText('milestone 25%')).toBeInTheDocument();

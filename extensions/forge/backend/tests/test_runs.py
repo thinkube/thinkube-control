@@ -463,6 +463,15 @@ def test_a_choice_run_starts_from_a_state_below_the_models_folder():
         runs.meepsquared_job("qlora", None, 1, {}, start_from="forge/starts/jev-3000.pt")
 
 
+def test_a_choice_run_groups_its_loss_by_a_column_of_the_training_rows():
+    job = runs.meepsquared_job("qlora", None, 1, {"train_group_column": "group"}, task="choice")
+    assert job["recipe"] == {"train_group_column": "group"}
+    # The notebook keeps that column in each training row it writes for Meep²
+    assert 'found[group_column] = row[group_column]' in runs.MEEPSQUARED_SCRIPT.read_text()
+    with pytest.raises(ValueError, match="train_group_column is a choice run's"):
+        runs.meepsquared_job("qlora", None, 1, {"train_group_column": "group"})
+
+
 def test_a_choice_runs_milestones_can_be_answered_on_other_weights():
     found = runs.milestones_of(0.1, CHOICE_SET, CHOICE_COLUMNS, "train", None, None, [], "choice", "qlora")
     assert found["weights"] == "qlora"

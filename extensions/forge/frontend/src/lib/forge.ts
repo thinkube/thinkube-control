@@ -197,6 +197,9 @@ export interface MilestoneRunning {
   step: number;
   answered: number;
   rows: number;
+  /** The rows answered so far by the rows' group ("all" for rows without one): how many answers are right of how
+   * many; absent in the status of a Meep² before it counted them */
+  groups?: Record<string, { right: number; of: number }>;
   started_at: string;
 }
 
@@ -524,7 +527,38 @@ export interface Progress {
   mlflow_run_id: string;
   status: string;
   url: string;
-  metrics: Record<'loss' | 'eval_loss' | 'learning_rate' | 'grad_norm' | 'epoch', Point[]>;
+  /** With recipe.train_group_column, a choice training also logs each training group's loss as loss/<group> */
+  metrics: Record<'loss' | 'eval_loss' | 'learning_rate' | 'grad_norm' | 'epoch', Point[]> & Record<string, Point[]>;
+}
+
+/** The metric names of the training groups' losses a choice training logs (recipe.train_group_column) */
+export const GROUP_LOSS_PREFIX = 'loss/';
+
+/** The training groups' loss histories of a progress, by group (the metric's name after loss/), in name order. */
+export function groupLosses(progress: Progress | null | undefined): { group: string; points: Point[] }[] {
+  if (!progress) return [];
+  return Object.keys(progress.metrics)
+    .filter((k) => k.startsWith(GROUP_LOSS_PREFIX))
+    .sort()
+    .map((k) => ({ group: k.slice(GROUP_LOSS_PREFIX.length), points: progress.metrics[k] }));
+}
+
+/** The mean of the points over windows of `window` steps (steps 1 to window, then the next), each placed at the
+ * last step of the window that has a point. */
+export function windowMeans(points: Point[], window: number): Point[] {
+  const out: { step: number; sum: number; count: number; start: number }[] = [];
+  for (const p of points) {
+    const start = Math.floor((p.step - 1) / window) * window + 1;
+    const last = out[out.length - 1];
+    if (last && last.start === start) {
+      last.sum += p.value;
+      last.count += 1;
+      last.step = p.step;
+    } else {
+      out.push({ step: p.step, sum: p.value, count: 1, start });
+    }
+  }
+  return out.map((w) => ({ step: w.step, value: w.sum / w.count }));
 }
 
 /** A model's entry in the LLM Gateway, as Control's model status gives it. */

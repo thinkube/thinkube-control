@@ -45,3 +45,26 @@ def test_the_history_is_in_the_order_of_the_steps():
     values = [{"step": 3, "value": 3.0, "timestamp": 1}, {"step": 1, "value": 1.0, "timestamp": 2}]
 
     assert [m["step"] for m in mlflow.by_step(values)] == [1, 3]
+
+
+def test_the_progress_has_each_training_groups_loss_the_run_logged(monkeypatch):
+    async def token(client):
+        return "token"
+
+    async def training_run(client, token, forge_run_id):
+        return {"experiment_id": "1", "info": {"run_id": "r1", "status": "RUNNING"},
+                "metrics": ["loss", "loss/subject_ not here", "loss/in the sentence_", "eval_loss"]}
+
+    asked = []
+
+    async def history(client, token, run_id, metric):
+        asked.append(metric)
+        return [{"step": 1, "value": 1.0, "timestamp": 1}]
+
+    monkeypatch.setattr(mlflow, "_token", token)
+    monkeypatch.setattr(mlflow, "_training_run", training_run)
+    monkeypatch.setattr(mlflow, "_history", history)
+    found = asyncio.run(mlflow.progress("f1"))
+
+    assert asked == [*mlflow.METRICS, "loss/in the sentence_", "loss/subject_ not here"]
+    assert found["metrics"]["loss/in the sentence_"] == [{"step": 1, "value": 1.0}]

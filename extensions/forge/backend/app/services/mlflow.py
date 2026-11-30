@@ -16,6 +16,8 @@ from app.core.config import settings
 
 EXPERIMENT = "forge"
 METRICS = ("loss", "eval_loss", "learning_rate", "grad_norm", "epoch")
+# A choice training with recipe.train_group_column logs the loss of each training group as loss/<group>
+GROUP_LOSS_PREFIX = "loss/"
 TIMEOUT = httpx.Timeout(30.0)
 
 
@@ -74,8 +76,8 @@ def by_step(values: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 async def _training_run(client: httpx.AsyncClient, token: str, forge_run_id: str) -> Optional[Dict[str, Any]]:
-    """{"experiment_id", "info": the MLflow run's info} of a Forge run's training, or None while it has not started
-    its MLflow run."""
+    """{"experiment_id", "info": the MLflow run's info, "metrics": the names of the metrics it logged} of a Forge
+    run's training, or None while it has not started its MLflow run."""
     experiment = await client.get(f"{settings.MLFLOW_URL}/api/2.0/mlflow/experiments/get-by-name",
                                   params={"experiment_name": EXPERIMENT},
                                   headers={"Authorization": f"Bearer {token}"})
@@ -96,7 +98,8 @@ async def _training_run(client: httpx.AsyncClient, token: str, forge_run_id: str
     ]
     if not runs:
         return None
-    return {"experiment_id": experiment_id, "info": runs[0]["info"]}
+    logged = [m["key"] for m in runs[0].get("data", {}).get("metrics", [])]
+    return {"experiment_id": experiment_id, "info": runs[0]["info"], "metrics": logged}
 
 
 async def progress(forge_run_id: str) -> Optional[Dict[str, Any]]:
@@ -110,7 +113,8 @@ async def progress(forge_run_id: str) -> Optional[Dict[str, Any]]:
                 return None
             experiment_id, info = training["experiment_id"], training["info"]
             histories = {}
-            for metric in METRICS:
+            groups = sorted(m for m in training["metrics"] if m.startswith(GROUP_LOSS_PREFIX))
+            for metric in (*METRICS, *groups):
                 histories[metric] = by_step(await _history(client, token, info["run_id"], metric))
         except httpx.HTTPError as e:
             raise MlflowError(f"MLflow did not answer: {e}")

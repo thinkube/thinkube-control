@@ -518,7 +518,12 @@
     "running": "Hito en el paso {{step}}: {{answered}} de {{rows}} filas respondidas ({{pct}}%)",
     "runningSince": "empezó a las {{time}}",
     "runningShort": "hito {{pct}}%",
-    "runningLabel": "Filas respondidas por el hito del paso {{step}}"
+    "runningLabel": "Filas respondidas por el hito del paso {{step}}",
+    "runningGroups": "Respuestas correctas hasta ahora por grupo, hito del paso {{step}}",
+    "group": "Grupo",
+    "rightSoFar": "Correctas hasta ahora",
+    "answeredSoFar": "Respondidas hasta ahora",
+    "rightShare": "Correctas"
   },
   "epochScores": {
     "title": "Puntuaciones por época",
@@ -542,5 +547,16 @@
     "curves": "Pérdida media por ventana de {{steps}} pasos",
     "differenceTitle": "Diferencia por ventana de {{steps}} pasos (por debajo de 0: esta ejecución es más baja)",
     "difference": "Diferencia"
+  },
+  "groupLoss": {
+    "title": "Pérdida por grupo de entrenamiento",
+    "help": "La pérdida de entrenamiento de cada grupo de las filas de entrenamiento (recipe.train_group_column), tal como Meep² la registra en cada paso de registro. El gráfico muestra la media por ventana de los grupos marcados en la tabla, como máximo {{most}}.",
+    "window": "Ventana",
+    "steps": "{{steps}} pasos",
+    "shown": "Gráfico",
+    "group": "Grupo",
+    "lastMean": "Media de los últimos {{steps}} pasos",
+    "logged": "Pasos registrados",
+    "show": "Mostrar {{group}} en el gráfico"
   }
 }

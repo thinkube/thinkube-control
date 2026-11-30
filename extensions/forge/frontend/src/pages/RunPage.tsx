@@ -20,6 +20,7 @@ import { Nvfp4Card } from '@/components/Nvfp4Card';
 import { LossChart } from '@/components/LossChart';
 import { MilestonesCard } from '@/components/MilestonesCard';
 import { EpochScoresCard } from '@/components/EpochScoresCard';
+import { GroupLossCard } from '@/components/GroupLossCard';
 import { PlanCard } from '@/components/PlanCard';
 import { ReferenceCard } from '@/components/ReferenceCard';
 import { RunStateBadge } from '@/components/RunStateBadge';
@@ -28,6 +29,7 @@ import {
   cellText,
   failure,
   forge,
+  groupLosses,
   OPEN_STATES,
   RUN_STATES_OPEN,
   type GpuNode,
@@ -191,6 +193,7 @@ export default function RunPage() {
 
   const results = run.job?.results ?? [];
   const loss = progress?.metrics.loss ?? [];
+  const groups = groupLosses(progress);
   const logCell = last(results);
   // The plan the training runs with, once it has started; the plan job's before
   const plan = run.progress?.plan ?? run.plan;
@@ -337,6 +340,8 @@ export default function RunPage() {
         </TkCard>
       </div>
       )}
+
+      {groups.length > 0 && <GroupLossCard groups={groups} />}
 
       {run.preprocess?.report && (
         <TkCard>
