@@ -329,7 +329,8 @@
     "smoothing": "Suavitzat",
     "smoothingNone": "cap",
     "smoothed": "Suavitzada",
-    "smoothedLoss": "Pèrdua d'entrenament, suavitzada"
+    "smoothedLoss": "Pèrdua d'entrenament, suavitzada",
+    "evalOnSet": "avaluat a {{name}} v{{version}}, split {{split}} ({{count}} files, agrupades per {{column}})"
   },
   "chat": {
     "title": "Preguntar als models",
@@ -546,7 +547,15 @@
     "meanDifference": "Diferència mitjana (aquesta execució menys la referència): {{value}}",
     "curves": "Pèrdua mitjana per finestra de {{steps}} passos",
     "differenceTitle": "Diferència per finestra de {{steps}} passos (per sota de 0: aquesta execució és més baixa)",
-    "difference": "Diferència"
+    "difference": "Diferència",
+    "evalTitle": "Pèrdua d'avaluació als passos que les dues execucions van avaluar",
+    "evalStep": "Últim pas comú",
+    "evalThis": "Aquesta execució",
+    "evalReference": "Referència",
+    "evalMeanDifference": "Diferència mitjana",
+    "evalAll": "Totes les files",
+    "evalNotCompared": "Pèrdues d'avaluació no comparades: {{why}}",
+    "evalNoCommon": "Les dues execucions encara no tenen cap avaluació al mateix pas."
   },
   "groupLoss": {
     "title": "Pèrdua per grup d'entrenament",
@@ -558,5 +567,11 @@
     "lastMean": "Mitjana dels últims {{steps}} passos",
     "logged": "Passos registrats",
     "show": "Mostra {{group}} al gràfic"
+  },
+  "evalGroupLoss": {
+    "title": "Pèrdua d'avaluació per grup",
+    "help": "La pèrdua d'avaluació de cada grup de les files d'avaluació, tal com Meep² la registra a cada avaluació (cada eval_every passos). El gràfic mostra els grups marcats a la taula, com a màxim {{most}}.",
+    "last": "Última avaluació",
+    "step": "Pas"
   }
 }

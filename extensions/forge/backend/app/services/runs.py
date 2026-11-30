@@ -165,8 +165,33 @@ def catalog_entry(model: str, run: Run, base: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def evaluation_of(eval_split: Optional[str], eval_holdout: float) -> Optional[Dict[str, Any]]:
-    """How a run evaluates: on a split of its dataset, on a held-out share of its training split, or not at all."""
+def evaluation_set(training: Dict[str, Any], columns: List[str], split: str,
+                   group_column: Optional[str]) -> Dict[str, Any]:
+    """A choice run's evaluation set apart from its dataset (`training`, as Datasets' /training gives a version, and
+    the version's `columns`): a choice set that maps each candidate's target share, so that Meep² computes its loss;
+    its split, and the column whose value groups the rows, each group's loss logged apart (eval_loss/<group>)."""
+    mapping = training["mapping"]
+    if mapping["kind"] != "choice" or "target" not in mapping["columns"]:
+        raise ValueError(f"the evaluation set {training['name']} must be a choice set that maps the column target, "
+                         "each candidate's share, for Meep² to compute its loss")
+    files = {s["name"]: s for s in training["splits"]}
+    if split not in files:
+        raise ValueError(f"the evaluation set {training['name']} has no split {split}; it has {sorted(files)}")
+    if group_column is not None and group_column not in columns:
+        raise ValueError(f"eval_group_column: the evaluation set {training['name']} has no column {group_column}; it "
+                         f"has {columns}")
+    return {"id": training["id"], "name": training["name"], "version": training["version"], "mapping": mapping,
+            "split": split, "path": files[split]["path"], "rows": files[split]["rows"], "group_column": group_column}
+
+
+def evaluation_of(eval_split: Optional[str], eval_holdout: float,
+                  eval_set: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """How a run evaluates: on a split of its dataset, on a held-out share of its training split, on a split of
+    another dataset (eval_set, see evaluation_set), or not at all."""
+    if eval_set is not None:
+        if eval_holdout:
+            raise ValueError("evaluate on another dataset or on a held-out share, not on both")
+        return {"dataset": eval_set}
     if eval_split and eval_holdout:
         raise ValueError("evaluate on a split or on a held-out share, not on both")
     if eval_holdout and not 0 < eval_holdout <= MAX_HOLDOUT:
@@ -184,6 +209,7 @@ def dataset_for_run(training: Dict[str, Any], train_split: str, evaluation: Opti
     if train_split not in files:
         raise ValueError(f"dataset {training['name']} has no split {train_split}; it has {sorted(files)}")
     eval_split = (evaluation or {}).get("split")
+    other = (evaluation or {}).get("dataset")
     if eval_split is not None:
         if eval_split not in files:
             raise ValueError(f"dataset {training['name']} has no split {eval_split}; it has {sorted(files)}")
@@ -196,7 +222,8 @@ def dataset_for_run(training: Dict[str, Any], train_split: str, evaluation: Opti
         "format": training["format"],
         "mapping": training["mapping"],
         "train": {"split": train_split, "path": files[train_split]["path"], "rows": files[train_split]["rows"]},
-        "eval": {"split": eval_split, "path": files[eval_split]["path"], "rows": files[eval_split]["rows"]} if eval_split else None,
+        "eval": ({"split": eval_split, "path": files[eval_split]["path"], "rows": files[eval_split]["rows"]}
+                 if eval_split else other),
     }
 
 
@@ -332,6 +359,8 @@ def meepsquared_job(method: str, steps: Optional[int], epochs: Optional[float], 
         raise ValueError("eval_every is for a run that evaluates; choose an evaluation split or a held-out share")
     if "gpus" in parts["job"] and task != "choice":
         raise ValueError("gpus is a choice run's: an SFT run trains on one GPU")
+    if (evaluation or {}).get("dataset") and task != "choice":
+        raise ValueError("an evaluation set apart from the run's dataset is a choice run's")
     if "train_group_column" in parts["recipe"] and task != "choice":
         raise ValueError("train_group_column is a choice run's: the column of the training rows its loss is grouped by")
     job.update(parts["job"])

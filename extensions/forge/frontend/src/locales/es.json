@@ -329,7 +329,8 @@
     "smoothing": "Suavizado",
     "smoothingNone": "ninguno",
     "smoothed": "Suavizada",
-    "smoothedLoss": "Pérdida de entrenamiento, suavizada"
+    "smoothedLoss": "Pérdida de entrenamiento, suavizada",
+    "evalOnSet": "evaluado en {{name}} v{{version}}, split {{split}} ({{count}} filas, agrupadas por {{column}})"
   },
   "chat": {
     "title": "Preguntar a los modelos",
@@ -546,7 +547,15 @@
     "meanDifference": "Diferencia media (esta ejecución menos la referencia): {{value}}",
     "curves": "Pérdida media por ventana de {{steps}} pasos",
     "differenceTitle": "Diferencia por ventana de {{steps}} pasos (por debajo de 0: esta ejecución es más baja)",
-    "difference": "Diferencia"
+    "difference": "Diferencia",
+    "evalTitle": "Pérdida de evaluación en los pasos que ambas ejecuciones evaluaron",
+    "evalStep": "Último paso común",
+    "evalThis": "Esta ejecución",
+    "evalReference": "Referencia",
+    "evalMeanDifference": "Diferencia media",
+    "evalAll": "Todas las filas",
+    "evalNotCompared": "Pérdidas de evaluación no comparadas: {{why}}",
+    "evalNoCommon": "Las dos ejecuciones aún no tienen una evaluación en el mismo paso."
   },
   "groupLoss": {
     "title": "Pérdida por grupo de entrenamiento",
@@ -558,5 +567,11 @@
     "lastMean": "Media de los últimos {{steps}} pasos",
     "logged": "Pasos registrados",
     "show": "Mostrar {{group}} en el gráfico"
+  },
+  "evalGroupLoss": {
+    "title": "Pérdida de evaluación por grupo",
+    "help": "La pérdida de evaluación de cada grupo de las filas de evaluación, tal como Meep² la registra en cada evaluación (cada eval_every pasos). El gráfico muestra los grupos marcados en la tabla, como máximo {{most}}.",
+    "last": "Última evaluación",
+    "step": "Paso"
   }
 }

@@ -40,3 +40,19 @@ describe('GroupLossCard', () => {
     expect(screen.getAllByRole('row').at(-1)).toHaveTextContent('5.00');
   });
 });
+
+describe('GroupLossCard of the evaluation', () => {
+  it("shows each group's last evaluation and its step, as logged", () => {
+    const groups = [
+      { group: 'not a predicate', points: [{ step: 500, value: 1.5 }, { step: 1000, value: 1.25 }] },
+      { group: 'who_', points: [{ step: 500, value: 0.5 }, { step: 1000, value: 0.25 }] },
+    ];
+    render(<GroupLossCard groups={groups} kind="eval" />);
+    expect(screen.getByText('Evaluation loss by group')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Window' })).toBeNull();
+    const rows = screen.getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('not a predicate');
+    expect(rows[1]).toHaveTextContent('1.25');
+    expect(rows[1]).toHaveTextContent('1,000');
+  });
+});

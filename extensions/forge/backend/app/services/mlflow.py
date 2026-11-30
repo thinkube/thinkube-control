@@ -16,8 +16,11 @@ from app.core.config import settings
 
 EXPERIMENT = "forge"
 METRICS = ("loss", "eval_loss", "learning_rate", "grad_norm", "epoch")
-# A choice training with recipe.train_group_column logs the loss of each training group as loss/<group>
+# A choice training with recipe.train_group_column logs the loss of each training group as loss/<group>, and a
+# choice training whose evaluation rows have groups the evaluation loss of each as eval_loss/<group>
 GROUP_LOSS_PREFIX = "loss/"
+EVAL_GROUP_LOSS_PREFIX = "eval_loss/"
+GROUP_PREFIXES = (GROUP_LOSS_PREFIX, EVAL_GROUP_LOSS_PREFIX)
 TIMEOUT = httpx.Timeout(30.0)
 
 
@@ -113,7 +116,7 @@ async def progress(forge_run_id: str) -> Optional[Dict[str, Any]]:
                 return None
             experiment_id, info = training["experiment_id"], training["info"]
             histories = {}
-            groups = sorted(m for m in training["metrics"] if m.startswith(GROUP_LOSS_PREFIX))
+            groups = sorted(m for m in training["metrics"] if m.startswith(GROUP_PREFIXES))
             for metric in (*METRICS, *groups):
                 histories[metric] = by_step(await _history(client, token, info["run_id"], metric))
         except httpx.HTTPError as e:
@@ -136,6 +139,21 @@ async def metric(forge_run_id: str, name: str) -> Optional[List[Dict[str, Any]]]
             if training is None:
                 return None
             return by_step(await _history(client, token, training["info"]["run_id"], name))
+        except httpx.HTTPError as e:
+            raise MlflowError(f"MLflow did not answer: {e}")
+
+
+async def metrics_named(forge_run_id: str, prefix: str) -> Optional[Dict[str, List[Dict[str, Any]]]]:
+    """Every metric of a Forge run's training whose name starts with prefix, by name, one value a step; None while
+    the training has not started its MLflow run."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        try:
+            token = await _token(client)
+            training = await _training_run(client, token, forge_run_id)
+            if training is None:
+                return None
+            return {name: by_step(await _history(client, token, training["info"]["run_id"], name))
+                    for name in sorted(m for m in training["metrics"] if m.startswith(prefix))}
         except httpx.HTTPError as e:
             raise MlflowError(f"MLflow did not answer: {e}")
 

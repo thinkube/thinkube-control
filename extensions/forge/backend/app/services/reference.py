@@ -61,6 +61,27 @@ def differences(run, reference) -> List[str]:
             for name in dict.fromkeys([*mine, *theirs]) if mine.get(name) != theirs.get(name)]
 
 
+def evaluation_differences(run, reference) -> List[str]:
+    """Why the two runs' evaluation losses are not comparable: each must evaluate on a set apart from its dataset,
+    the same set, version, split and group column. One line per difference, empty when they are comparable."""
+    for which in (run, reference):
+        if not ((which.evaluation or {}).get("dataset")):
+            return [f"{label(which)} evaluates on no evaluation set apart from its dataset"]
+    mine, theirs = run.evaluation["dataset"], reference.evaluation["dataset"]
+    names = {"id": "evaluation set", "version": "evaluation set version", "split": "evaluation split",
+             "group_column": "evaluation group column"}
+    return [f"{text}: {mine.get(key)} in {label(run)}, {theirs.get(key)} in {label(reference)}"
+            for key, text in names.items() if mine.get(key) != theirs.get(key)]
+
+
+def at_common_steps(points: List[Dict[str, Any]], reference_points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The two histories on the steps both logged: each step's two values and their difference (run less
+    reference)."""
+    theirs = {p["step"]: p["value"] for p in reference_points}
+    return [{"step": p["step"], "value": p["value"], "reference_value": theirs[p["step"]],
+             "difference": p["value"] - theirs[p["step"]]} for p in points if p["step"] in theirs]
+
+
 def compare(points: List[Dict[str, Any]], reference_points: List[Dict[str, Any]], window: int) -> Dict[str, Any]:
     """The two loss histories (one value a step) on the steps both logged: the means of each over windows of
     `window` steps (steps 1 to window, then the next window), their difference (run less reference), and the share

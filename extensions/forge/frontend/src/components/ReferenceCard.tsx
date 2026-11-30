@@ -10,14 +10,63 @@ import { TkButton } from 'thinkube-style/components/buttons-badges';
 import { TkCard, TkCardContent, TkCardDescription, TkCardHeader, TkCardTitle } from 'thinkube-style/components/cards-data';
 import { TkErrorAlert } from 'thinkube-style/components/feedback';
 import { TkSelect, TkSelectContent, TkSelectItem, TkSelectTrigger, TkSelectValue } from 'thinkube-style/components/forms-inputs';
+import { TkTable, TkTableBody, TkTableCell, TkTableHead, TkTableHeader, TkTableRow } from 'thinkube-style/components/tables';
 import { CompareChart } from '@/components/CompareChart';
-import { failure, forge, runLabel, windowSeries, type ReferenceComparison, type Run } from '@/lib/forge';
+import { failure, forge, runLabel, windowSeries, type EvalPair, type ReferenceComparison, type Run } from '@/lib/forge';
 
 /** The window sizes, in steps, the comparison is shown by */
 export const WINDOWS = [50, 100, 500, 1000];
 
 function share(value: number | null): string {
   return value === null ? '–' : `${(value * 100).toFixed(1)} %`;
+}
+
+/** The evaluation losses of the two runs, overall and by group: at the last step both evaluated, this run's, the
+ * reference's and their difference, and the mean difference over every step both evaluated. */
+function EvalComparison({ evaluation }: { evaluation: NonNullable<ReferenceComparison['evaluation']> }) {
+  const { t } = useTranslation();
+  if (evaluation.differences.length > 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {t('reference.evalNotCompared', { why: evaluation.differences.join('; ') })}
+      </p>
+    );
+  }
+  if (evaluation.loss.length === 0) return <p className="text-xs text-muted-foreground">{t('reference.evalNoCommon')}</p>;
+  const lines: [string, EvalPair[]][] = [[t('reference.evalAll'), evaluation.loss], ...Object.entries(evaluation.groups)];
+  return (
+    <div className="overflow-x-auto">
+      <p className="text-sm font-medium mb-2">{t('reference.evalTitle')}</p>
+      <TkTable aria-label={t('reference.evalTitle')}>
+        <TkTableHeader>
+          <TkTableRow>
+            <TkTableHead>{t('groupLoss.group')}</TkTableHead>
+            <TkTableHead className="text-right">{t('reference.evalStep')}</TkTableHead>
+            <TkTableHead className="text-right">{t('reference.evalThis')}</TkTableHead>
+            <TkTableHead className="text-right">{t('reference.evalReference')}</TkTableHead>
+            <TkTableHead className="text-right">{t('reference.difference')}</TkTableHead>
+            <TkTableHead className="text-right">{t('reference.evalMeanDifference')}</TkTableHead>
+          </TkTableRow>
+        </TkTableHeader>
+        <TkTableBody>
+          {lines.map(([group, pairs]) => {
+            const last = pairs[pairs.length - 1];
+            const mean = pairs.length ? pairs.reduce((sum, p) => sum + p.difference, 0) / pairs.length : null;
+            return (
+              <TkTableRow key={group}>
+                <TkTableCell className="text-xs">{group}</TkTableCell>
+                <TkTableCell className="text-right tabular-nums text-xs">{last ? last.step.toLocaleString() : '–'}</TkTableCell>
+                <TkTableCell className="text-right tabular-nums text-xs">{last ? last.value.toPrecision(3) : '–'}</TkTableCell>
+                <TkTableCell className="text-right tabular-nums text-xs">{last ? last.reference_value.toPrecision(3) : '–'}</TkTableCell>
+                <TkTableCell className="text-right tabular-nums text-xs">{last ? last.difference.toPrecision(3) : '–'}</TkTableCell>
+                <TkTableCell className="text-right tabular-nums text-xs">{mean === null ? '–' : mean.toPrecision(3)}</TkTableCell>
+              </TkTableRow>
+            );
+          })}
+        </TkTableBody>
+      </TkTable>
+    </div>
+  );
 }
 
 /**
@@ -135,6 +184,7 @@ export function ReferenceCard({ run, onChange }: { run: Run; onChange: (run: Run
               <p className="text-sm font-medium mb-2">{t('reference.differenceTitle', { steps: size })}</p>
               <CompareChart series={difference} />
             </div>
+            {found.evaluation && <EvalComparison evaluation={found.evaluation} />}
           </div>
         )}
       </TkCardContent>

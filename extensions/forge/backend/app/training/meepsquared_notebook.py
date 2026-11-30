@@ -163,29 +163,35 @@ def example(row, mapping, group_column=None):
 TRAIN_GROUP_COLUMN = (P["job"].get("recipe") or {}).get("train_group_column")
 
 
-def write(part, name):
+def write(part, name, group_column=None):
     """A split's rows as examples in a JSON Lines file of the run's folder, read
     by Arrow batches so the memory holds one batch; the same rows in the same
     order every time. The preprocessing job writes it; a plan or training job
-    reads what it wrote, so a resumed training reads the data it started on."""
+    reads what it wrote, so a resumed training reads the data it started on.
+    A part of another dataset (a choice run's evaluation set) has its own
+    mapping, and its group_column gives each row's "group"."""
     target = RUN_DIR / name
     if MODE != "preprocess":
         if not target.exists():
             raise FileNotFoundError(f"{target} is not there: the run's data was not preprocessed")
         return target
     source = MLFLOW_MOUNT / part["path"]
+    named = part.get("name", D["name"])
     if not source.exists():
-        raise FileNotFoundError(f"split {part['split']} of {D['name']} is not at {source}")
+        raise FileNotFoundError(f"split {part['split']} of {named} is not at {source}")
     with target.open("w") as f:
         for batch in pq.ParquetFile(source).iter_batches(batch_size=10_000):
             for row in batch.to_pylist():
-                f.write(json.dumps(example(row, D["mapping"], TRAIN_GROUP_COLUMN), default=str) + "\n")
+                found = example(row, part.get("mapping", D["mapping"]), group_column)
+                if part.get("group_column"):
+                    found["group"] = str(row[part["group_column"]])
+                f.write(json.dumps(found, default=str) + "\n")
     print(f"{part['rows']} examples of split {part['split']} in {target}")
     return target
 
 
-DATA = write(D["train"], "data.jsonl")
-# The split the run evaluates on, when it is a split of the dataset; a held-out share is the job's eval_share
+DATA = write(D["train"], "data.jsonl", TRAIN_GROUP_COLUMN)
+# The split the run evaluates on, of the dataset or of another one; a held-out share is the job's eval_share
 EVAL = write(D["eval"], "eval.jsonl") if D.get("eval") else None
 
 # %% Milestones: the evaluation set's rows as Meep² answers them, and the scorer that sends each group's answers

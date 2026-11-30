@@ -208,6 +208,14 @@ class NewRun(BaseModel):
     # A split of the dataset to evaluate on, or a share of the training split held out, or neither
     eval_split: Optional[str] = None
     eval_holdout: float = Field(0, ge=0, le=runs.MAX_HOLDOUT)
+    eval_dataset_id: Optional[str] = Field(None, description="a choice run's: a choice set apart from its dataset to "
+                                                             "compute the evaluation loss on, every eval_every steps; "
+                                                             "eval_split is then its split, train when not given")
+    eval_dataset_version: Optional[int] = Field(None, ge=1, description="its version; its latest ready one when not "
+                                                                        "given")
+    eval_group_column: Optional[str] = Field(None, description="a column of that set whose value groups its rows: "
+                                                               "the loss of each group is logged apart, as "
+                                                               "eval_loss/<group>")
     base_model: str
     # lora, qlora, fp8 or nvfp4 for an SFT or choice run; bottleneck or lora for a tagging run
     method: Literal["lora", "qlora", "fp8", "nvfp4", "bottleneck"] = "lora"
@@ -266,8 +274,22 @@ async def create_run(new: NewRun, user: User = Depends(get_current_user), token:
                      db: Session = Depends(get_db)):
     """A new run: Forge builds its Meep² job, and the queue worker asks Meep² for its plan on the node."""
     _queue_connected(db)
+    eval_set = None
+    if new.eval_dataset_id is not None:
+        try:
+            other = await datasets.training(token, new.eval_dataset_id, new.eval_dataset_version)
+            columns = [c["name"] for c in (await datasets.version(token, new.eval_dataset_id, other["version"]))["columns"]]
+        except datasets.DatasetsError as e:
+            raise _datasets_failed(e)
+        try:
+            eval_set = runs.evaluation_set(other, columns, new.eval_split or "train", new.eval_group_column)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    elif new.eval_group_column is not None or new.eval_dataset_version is not None:
+        raise HTTPException(status_code=422, detail="eval_group_column and eval_dataset_version are settings of an "
+                                                    "evaluation set apart from the run's dataset; give eval_dataset_id")
     try:
-        evaluation = runs.evaluation_of(new.eval_split, new.eval_holdout)
+        evaluation = runs.evaluation_of(None if eval_set else new.eval_split, new.eval_holdout, eval_set)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     try:
@@ -490,7 +512,11 @@ async def compare_with_reference(run_id: str, window: int = Query(reference.WIND
     """The run's training loss beside its reference run's, on the steps both logged: each one's mean over windows
     of `window` steps and their difference (this run less the reference, negative where this run is lower), the
     mean difference, and the share of the common steps where this run's loss is lower, higher or equal. The pair is
-    checked again, as forge_set_reference checks it, since a plan made again can change what a step reads."""
+    checked again, as forge_set_reference checks it, since a plan made again can change what a step reads.
+
+    evaluation: when both runs evaluate on the same set apart from their datasets (the same set, version, split and
+    group column), the evaluation loss and each group's (eval_loss/<group>) at the steps both evaluated, each with
+    the reference's value and the difference; otherwise its differences name why not, and nothing is compared."""
     run = _run(db, run_id)
     if run.reference_run_id is None:
         raise HTTPException(status_code=404, detail=f"run {run.name} has no reference run; choose one with "
@@ -502,8 +528,21 @@ async def compare_with_reference(run_id: str, window: int = Query(reference.WIND
         theirs = await mlflow.metric(other.id, "loss")
     except mlflow.MlflowError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    # The evaluation losses, overall and by group, at the steps both evaluated, when both evaluate on one set
+    differences = reference.evaluation_differences(run, other)
+    evaluation: Dict[str, Any] = {"differences": differences, "loss": [], "groups": {}}
+    if not differences:
+        try:
+            mine_eval = await mlflow.metrics_named(run.id, "eval_loss") or {}
+            theirs_eval = await mlflow.metrics_named(other.id, "eval_loss") or {}
+        except mlflow.MlflowError as e:
+            raise HTTPException(status_code=502, detail=str(e))
+        evaluation["loss"] = reference.at_common_steps(mine_eval.get("eval_loss", []), theirs_eval.get("eval_loss", []))
+        prefix = mlflow.EVAL_GROUP_LOSS_PREFIX
+        evaluation["groups"] = {name[len(prefix):]: reference.at_common_steps(mine_eval[name], theirs_eval[name])
+                                for name in sorted(set(mine_eval) & set(theirs_eval)) if name.startswith(prefix)}
     return {"reference": {"id": other.id, "name": other.name, "status": other.status},
-            **reference.compare(mine or [], theirs or [], window)}
+            **reference.compare(mine or [], theirs or [], window), "evaluation": evaluation}
 
 
 class Replan(BaseModel):

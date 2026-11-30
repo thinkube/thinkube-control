@@ -58,6 +58,31 @@ describe('ReferenceCard', () => {
     expect(await screen.findByText(/samples per update: 4 in mixed4, 8 in mixed3/)).toBeInTheDocument();
   });
 
+  it('compares the evaluation losses by group at the steps both runs evaluated', async () => {
+    vi.spyOn(forge, 'reference').mockResolvedValue({
+      ...comparison,
+      evaluation: {
+        differences: [],
+        loss: [{ step: 500, value: 0.9, reference_value: 1.0, difference: -0.1 }],
+        groups: { who_: [{ step: 500, value: 0.8, reference_value: 0.6, difference: 0.2 }] },
+      },
+    });
+    render(<MemoryRouter><ReferenceCard run={run} onChange={() => {}} /></MemoryRouter>);
+    const table = await screen.findByRole('table', { name: 'Evaluation loss at the steps both runs evaluated' });
+    expect(table).toHaveTextContent('All rows');
+    expect(table).toHaveTextContent('who_');
+    expect(table).toHaveTextContent('-0.100');
+  });
+
+  it('says why the evaluation losses are not compared', async () => {
+    vi.spyOn(forge, 'reference').mockResolvedValue({
+      ...comparison,
+      evaluation: { differences: ['mixed3 (r0) evaluates on no evaluation set apart from its dataset'], loss: [], groups: {} },
+    });
+    render(<MemoryRouter><ReferenceCard run={run} onChange={() => {}} /></MemoryRouter>);
+    expect(await screen.findByText(/Evaluation losses not compared: mixed3 \(r0\) evaluates on no evaluation set/)).toBeInTheDocument();
+  });
+
   it('asks for nothing while the run has no reference', () => {
     const spy = vi.spyOn(forge, 'reference');
     render(<MemoryRouter><ReferenceCard run={{ ...run, reference_run_id: null }} onChange={() => {}} /></MemoryRouter>);

@@ -65,7 +65,10 @@ export interface RunDataset {
   version: number;
   format: 'messages' | 'text';
   train: { split: string; path: string; rows: number };
-  eval: { split: string; path: string; rows: number } | null;
+  /** A split of the dataset, or a choice run's evaluation set apart from it (with its name, version and the column
+   * that groups its rows) */
+  eval: { split: string; path: string; rows: number; id?: string; name?: string; version?: number;
+          group_column?: string | null } | null;
 }
 
 export type ChatTarget = 'tuned' | 'base' | 'gguf' | 'nvfp4';
@@ -430,7 +433,8 @@ export interface Run {
   dataset_id: string;
   dataset_version: number;
   dataset: RunDataset | null;
-  evaluation: { split?: string; holdout?: number } | null;
+  evaluation: { split?: string; holdout?: number; dataset?: { id: string; name: string; version: number; split: string;
+                                                              rows: number; group_column: string | null } } | null;
   milestones: RunMilestones | null;
   base_model: string;
   method: Method;
@@ -507,6 +511,21 @@ export interface ReferenceComparison {
   higher_share: number | null;
   equal_share: number | null;
   windows: LossWindow[];
+  /** The evaluation losses, overall and by group, at the steps both runs evaluated, when both evaluate on one set
+   * apart from their datasets; otherwise the differences say why not */
+  evaluation?: {
+    differences: string[];
+    loss: EvalPair[];
+    groups: Record<string, EvalPair[]>;
+  };
+}
+
+/** One step both runs evaluated: this run's value, the reference's, and this run's less the reference's */
+export interface EvalPair {
+  step: number;
+  value: number;
+  reference_value: number;
+  difference: number;
 }
 
 /** A run's name and the start of its id: several runs can share a name */
@@ -531,16 +550,19 @@ export interface Progress {
   metrics: Record<'loss' | 'eval_loss' | 'learning_rate' | 'grad_norm' | 'epoch', Point[]> & Record<string, Point[]>;
 }
 
-/** The metric names of the training groups' losses a choice training logs (recipe.train_group_column) */
+/** The metric names of the training groups' losses a choice training logs (recipe.train_group_column), and of its
+ * evaluation groups' losses (the evaluation rows' group) */
 export const GROUP_LOSS_PREFIX = 'loss/';
+export const EVAL_GROUP_LOSS_PREFIX = 'eval_loss/';
 
-/** The training groups' loss histories of a progress, by group (the metric's name after loss/), in name order. */
-export function groupLosses(progress: Progress | null | undefined): { group: string; points: Point[] }[] {
+/** The groups' loss histories of a progress, by group (the metric's name after the prefix), in name order. */
+export function groupLosses(progress: Progress | null | undefined,
+                            prefix: string = GROUP_LOSS_PREFIX): { group: string; points: Point[] }[] {
   if (!progress) return [];
   return Object.keys(progress.metrics)
-    .filter((k) => k.startsWith(GROUP_LOSS_PREFIX))
+    .filter((k) => k.startsWith(prefix))
     .sort()
-    .map((k) => ({ group: k.slice(GROUP_LOSS_PREFIX.length), points: progress.metrics[k] }));
+    .map((k) => ({ group: k.slice(prefix.length), points: progress.metrics[k] }));
 }
 
 /** The mean of the points over windows of `window` steps (steps 1 to window, then the next), each placed at the

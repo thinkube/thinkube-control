@@ -529,3 +529,39 @@ def test_a_tagging_job_is_scored_every_epoch_and_has_no_milestones():
         runs.milestones_of(0.1, None, [], "dev", None, None, [], task="tagging")
     with pytest.raises(ValueError, match="every epoch"):
         runs.meepsquared_job("bottleneck", None, 2, {"eval_every": 100}, {"split": "dev"}, task="tagging")
+
+
+# A choice run's evaluation set apart from its dataset, its loss by group
+
+SCORED_SET = {**CHOICE_SET, "id": "s1", "name": "third-milestones",
+              "mapping": {"kind": "choice", "columns": {**CHOICE_SET["mapping"]["columns"], "target": "target"}}}
+
+
+def test_a_choice_run_evaluates_on_another_set_by_group():
+    found = runs.evaluation_set(SCORED_SET, CHOICE_COLUMNS + ["group"], "train", "group")
+    assert (found["name"], found["split"], found["rows"], found["group_column"]) == ("third-milestones", "train", 201,
+                                                                                     "group")
+    assert found["mapping"] == SCORED_SET["mapping"]
+    evaluation = runs.evaluation_of(None, 0, found)
+    assert evaluation == {"dataset": found}
+    # The notebook writes the set's rows as the job's eval_data, by the set's own mapping and with each row's group
+    assert runs.dataset_for_run(TRAINING, "train", evaluation)["eval"] == found
+    job = runs.meepsquared_job("qlora", 1000, None, {"eval_every": 500}, evaluation, task="choice")
+    assert job["eval_every"] == 500 and "eval_share" not in job
+    script = runs.MEEPSQUARED_SCRIPT.read_text()
+    assert 'found["group"] = str(row[part["group_column"]])' in script
+    assert 'part.get("mapping", D["mapping"])' in script
+
+
+def test_an_evaluation_set_needs_targets_its_split_and_its_group_column():
+    with pytest.raises(ValueError, match="must be a choice set that maps the column target"):
+        runs.evaluation_set(CHOICE_SET, CHOICE_COLUMNS, "train", None)
+    with pytest.raises(ValueError, match="has no split test"):
+        runs.evaluation_set(SCORED_SET, CHOICE_COLUMNS, "test", None)
+    with pytest.raises(ValueError, match="eval_group_column: the evaluation set third-milestones has no column kind"):
+        runs.evaluation_set(SCORED_SET, CHOICE_COLUMNS, "train", "kind")
+    found = runs.evaluation_set(SCORED_SET, CHOICE_COLUMNS, "train", None)
+    with pytest.raises(ValueError, match="not on both"):
+        runs.evaluation_of(None, 0.1, found)
+    with pytest.raises(ValueError, match="an evaluation set apart from the run's dataset is a choice run's"):
+        runs.meepsquared_job("qlora", 1000, None, {}, {"dataset": found})

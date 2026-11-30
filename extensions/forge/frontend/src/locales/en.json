@@ -329,7 +329,8 @@
     "smoothing": "Smoothing",
     "smoothingNone": "none",
     "smoothed": "Smoothed",
-    "smoothedLoss": "Training loss, smoothed"
+    "smoothedLoss": "Training loss, smoothed",
+    "evalOnSet": "evaluated on {{name}} v{{version}}, split {{split}} ({{count}} rows, grouped by {{column}})"
   },
   "chat": {
     "title": "Ask the models",
@@ -546,7 +547,15 @@
     "meanDifference": "Mean difference (this run less the reference): {{value}}",
     "curves": "Mean loss by window of {{steps}} steps",
     "differenceTitle": "Difference by window of {{steps}} steps (below 0: this run is lower)",
-    "difference": "Difference"
+    "difference": "Difference",
+    "evalTitle": "Evaluation loss at the steps both runs evaluated",
+    "evalStep": "Last common step",
+    "evalThis": "This run",
+    "evalReference": "Reference",
+    "evalMeanDifference": "Mean difference",
+    "evalAll": "All rows",
+    "evalNotCompared": "Evaluation losses not compared: {{why}}",
+    "evalNoCommon": "The two runs have no evaluation at the same step yet."
   },
   "groupLoss": {
     "title": "Loss by training group",
@@ -558,5 +567,11 @@
     "lastMean": "Mean of the last {{steps}} steps",
     "logged": "Steps logged",
     "show": "Show {{group}} on the chart"
+  },
+  "evalGroupLoss": {
+    "title": "Evaluation loss by group",
+    "help": "The evaluation loss of each group of the evaluation rows, as Meep² logs it at each evaluation (every eval_every steps). The chart shows the groups ticked in the table, at most {{most}}.",
+    "last": "Last evaluation",
+    "step": "Step"
   }
 }

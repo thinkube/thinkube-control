@@ -28,6 +28,7 @@ import { TrainingProgress } from '@/components/TrainingProgress';
 import {
   cellText,
   failure,
+  EVAL_GROUP_LOSS_PREFIX,
   forge,
   groupLosses,
   OPEN_STATES,
@@ -194,6 +195,7 @@ export default function RunPage() {
   const results = run.job?.results ?? [];
   const loss = progress?.metrics.loss ?? [];
   const groups = groupLosses(progress);
+  const evalGroups = groupLosses(progress, EVAL_GROUP_LOSS_PREFIX);
   const logCell = last(results);
   // The plan the training runs with, once it has started; the plan job's before
   const plan = run.progress?.plan ?? run.plan;
@@ -236,7 +238,12 @@ export default function RunPage() {
                 name: run.dataset.name,
                 version: run.dataset_version,
                 split: run.dataset.train.split, count: run.dataset.train.rows })}
-              {run.dataset.eval
+              {run.dataset.eval?.name
+                ? ` · ${t('run.evalOnSet', {
+                    name: run.dataset.eval.name, version: run.dataset.eval.version, split: run.dataset.eval.split,
+                    count: run.dataset.eval.rows, column: run.dataset.eval.group_column ?? '–',
+                  })}`
+                : run.dataset.eval
                 ? ` · ${t('run.evalOnSplit', { split: run.dataset.eval.split })}`
                 : run.evaluation?.holdout
                   ? ` · ${t('run.evalOnHoldout', { pct: Math.round(run.evaluation.holdout * 100) })}`
@@ -342,6 +349,7 @@ export default function RunPage() {
       )}
 
       {groups.length > 0 && <GroupLossCard groups={groups} />}
+      {evalGroups.length > 0 && <GroupLossCard groups={evalGroups} kind="eval" />}
 
       {run.preprocess?.report && (
         <TkCard>

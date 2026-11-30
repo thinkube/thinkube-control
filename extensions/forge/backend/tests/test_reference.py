@@ -145,3 +145,53 @@ def test_the_comparison_checks_the_pair_again(api):
     api.db.commit()
     answer = api.get(f"/api/v1/runs/{a.id}/reference")
     assert answer.status_code == 409 and "samples per update" in answer.json()["detail"]
+
+
+# The evaluation losses by group
+
+def evaluated(name, set_id="e1", version=1, split="train", group_column="group"):
+    found = run(name)
+    found.evaluation = {"dataset": {"id": set_id, "version": version, "split": split, "group_column": group_column}}
+    return found
+
+
+def test_evaluation_losses_are_compared_only_on_the_same_set():
+    assert reference.evaluation_differences(evaluated("a"), evaluated("b")) == []
+    assert reference.evaluation_differences(evaluated("a"), evaluated("b", version=2)) == [
+        "evaluation set version: 1 in a (a0000000), 2 in b (b0000000)"]
+    plain = run("c")
+    plain.evaluation = {"split": "test"}
+    assert reference.evaluation_differences(evaluated("a"), plain) == [
+        "c (c0000000) evaluates on no evaluation set apart from its dataset"]
+
+
+def test_evaluation_losses_are_compared_at_the_steps_both_evaluated():
+    found = reference.at_common_steps([{"step": 500, "value": 1.0}, {"step": 1000, "value": 0.5}],
+                                      [{"step": 1000, "value": 0.75}, {"step": 2000, "value": 0.25}])
+    assert found == [{"step": 1000, "value": 0.5, "reference_value": 0.75, "difference": -0.25}]
+
+
+def test_the_comparison_has_each_evaluation_groups_loss_on_one_set(api, monkeypatch):
+    a, b = stored(api.db, "a"), stored(api.db, "b")
+    for row in (a, b):
+        row.evaluation = {"dataset": {"id": "e1", "version": 1, "split": "train", "group_column": "group"}}
+    api.db.commit()
+    assert api.put(f"/api/v1/runs/{a.id}/reference", json={"reference_run_id": b.id}).status_code == 200
+    api.losses = {a.id: points([1.0]), b.id: points([1.0])}
+    evaluations = {
+        a.id: {"eval_loss": [{"step": 500, "value": 0.9}], "eval_loss/who_": [{"step": 500, "value": 0.8}],
+               "eval_loss/new": [{"step": 500, "value": 2.0}]},
+        b.id: {"eval_loss": [{"step": 500, "value": 1.0}], "eval_loss/who_": [{"step": 500, "value": 0.6}]},
+    }
+
+    async def metrics_named(forge_run_id, prefix):
+        assert prefix == "eval_loss"
+        return evaluations[forge_run_id]
+
+    monkeypatch.setattr(mlflow, "metrics_named", metrics_named)
+    found = api.get(f"/api/v1/runs/{a.id}/reference").json()["evaluation"]
+    assert found["differences"] == []
+    assert found["loss"] == [{"step": 500, "value": 0.9, "reference_value": 1.0, "difference": pytest.approx(-0.1)}]
+    # A group only one run evaluated is not compared
+    assert list(found["groups"]) == ["who_"]
+    assert found["groups"]["who_"][0]["difference"] == pytest.approx(0.2)

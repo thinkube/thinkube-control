@@ -21,15 +21,19 @@ function lastMean(points: Point[], window: number): number | null {
 }
 
 /**
- * The training loss of each training group (a choice run's recipe.train_group_column): a table of every group's
- * mean loss over the last window, and the chosen groups' mean loss by window on one chart, at most as many as the
- * chart has colours.
+ * The loss of each group, the chosen groups on one chart (at most as many as the chart has colours) and every group
+ * in a table:
+ * - train: a choice run's training loss by training group (recipe.train_group_column), logged at every step and
+ *   noisy, so shown as its mean by window, with each group's mean over the last window;
+ * - eval: its evaluation loss by the evaluation rows' group, logged at each evaluation and shown as logged, with
+ *   each group's last value.
  */
-export function GroupLossCard({ groups }: { groups: { group: string; points: Point[] }[] }) {
+export function GroupLossCard({ groups, kind = 'train' }: { groups: { group: string; points: Point[] }[]; kind?: 'train' | 'eval' }) {
   const { t } = useTranslation();
   const [size, setSize] = useState(100);
   const [shown, setShown] = useState<string[]>(() => groups.slice(0, SERIES.length).map((g) => g.group));
   const chosen = groups.filter((g) => shown.includes(g.group));
+  const text = kind === 'train' ? 'groupLoss' : 'evalGroupLoss';
 
   const toggle = (group: string, on: boolean) =>
     setShown((now) => (on ? [...now, group].slice(-SERIES.length) : now.filter((g) => g !== group)));
@@ -37,34 +41,41 @@ export function GroupLossCard({ groups }: { groups: { group: string; points: Poi
   return (
     <TkCard>
       <TkCardHeader>
-        <TkCardTitle>{t('groupLoss.title')}</TkCardTitle>
-        <TkCardDescription>{t('groupLoss.help', { most: SERIES.length })}</TkCardDescription>
+        <TkCardTitle>{t(`${text}.title`)}</TkCardTitle>
+        <TkCardDescription>{t(`${text}.help`, { most: SERIES.length })}</TkCardDescription>
       </TkCardHeader>
       <TkCardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('groupLoss.window')}</span>
-          <TkSelect value={String(size)} onValueChange={(v) => setSize(Number(v))}>
-            <TkSelectTrigger className="w-32" aria-label={t('groupLoss.window')}><TkSelectValue /></TkSelectTrigger>
-            <TkSelectContent>
-              {WINDOWS.map((w) => <TkSelectItem key={w} value={String(w)}>{t('groupLoss.steps', { steps: w })}</TkSelectItem>)}
-            </TkSelectContent>
-          </TkSelect>
-        </div>
-        <CompareChart series={chosen.map((g) => ({ name: g.group, points: windowMeans(g.points, size) }))} />
+        {kind === 'train' && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>{t('groupLoss.window')}</span>
+            <TkSelect value={String(size)} onValueChange={(v) => setSize(Number(v))}>
+              <TkSelectTrigger className="w-32" aria-label={t('groupLoss.window')}><TkSelectValue /></TkSelectTrigger>
+              <TkSelectContent>
+                {WINDOWS.map((w) => <TkSelectItem key={w} value={String(w)}>{t('groupLoss.steps', { steps: w })}</TkSelectItem>)}
+              </TkSelectContent>
+            </TkSelect>
+          </div>
+        )}
+        <CompareChart series={chosen.map((g) => ({
+          name: g.group, points: kind === 'train' ? windowMeans(g.points, size) : g.points,
+        }))} />
         <div className="overflow-x-auto">
           <TkTable>
             <TkTableHeader>
               <TkTableRow>
                 <TkTableHead>{t('groupLoss.shown')}</TkTableHead>
                 <TkTableHead>{t('groupLoss.group')}</TkTableHead>
-                <TkTableHead className="text-right">{t('groupLoss.lastMean', { steps: size })}</TkTableHead>
-                <TkTableHead className="text-right">{t('groupLoss.logged')}</TkTableHead>
+                <TkTableHead className="text-right">
+                  {kind === 'train' ? t('groupLoss.lastMean', { steps: size }) : t('evalGroupLoss.last')}
+                </TkTableHead>
+                <TkTableHead className="text-right">{kind === 'train' ? t('groupLoss.logged') : t('evalGroupLoss.step')}</TkTableHead>
               </TkTableRow>
             </TkTableHeader>
             <TkTableBody>
               {groups.map((g) => {
                 const on = shown.includes(g.group);
-                const mean = lastMean(g.points, size);
+                const last = g.points[g.points.length - 1];
+                const value = kind === 'train' ? lastMean(g.points, size) : last?.value ?? null;
                 return (
                   <TkTableRow key={g.group}>
                     <TkTableCell>
@@ -72,8 +83,10 @@ export function GroupLossCard({ groups }: { groups: { group: string; points: Poi
                                   aria-label={t('groupLoss.show', { group: g.group })} />
                     </TkTableCell>
                     <TkTableCell className="text-xs">{g.group}</TkTableCell>
-                    <TkTableCell className="text-right tabular-nums text-xs">{mean === null ? '–' : mean.toPrecision(3)}</TkTableCell>
-                    <TkTableCell className="text-right tabular-nums text-xs">{g.points.length.toLocaleString()}</TkTableCell>
+                    <TkTableCell className="text-right tabular-nums text-xs">{value === null ? '–' : value.toPrecision(3)}</TkTableCell>
+                    <TkTableCell className="text-right tabular-nums text-xs">
+                      {kind === 'train' ? g.points.length.toLocaleString() : last ? last.step.toLocaleString() : '–'}
+                    </TkTableCell>
                   </TkTableRow>
                 );
               })}
