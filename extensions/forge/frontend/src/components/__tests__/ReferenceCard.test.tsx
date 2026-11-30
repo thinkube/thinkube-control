@@ -28,9 +28,9 @@ const comparison: ReferenceComparison = {
 
 describe('windowSeries', () => {
   it('puts each window at its last step, one curve for each run', () => {
-    expect(windowSeries(comparison, 'mixed4')).toEqual([
-      { name: 'mixed4', points: [{ step: 100, value: 2.0 }, { step: 200, value: 1.5 }] },
-      { name: 'mixed3', points: [{ step: 100, value: 2.1 }, { step: 200, value: 1.4 }] },
+    expect(windowSeries(comparison, run)).toEqual([
+      { name: 'mixed4 (r1)', points: [{ step: 100, value: 2.0 }, { step: 200, value: 1.5 }] },
+      { name: 'mixed3 (r0)', points: [{ step: 100, value: 2.1 }, { step: 200, value: 1.4 }] },
     ]);
   });
 });

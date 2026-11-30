@@ -11,7 +11,7 @@ import { TkCard, TkCardContent, TkCardDescription, TkCardHeader, TkCardTitle } f
 import { TkErrorAlert } from 'thinkube-style/components/feedback';
 import { TkSelect, TkSelectContent, TkSelectItem, TkSelectTrigger, TkSelectValue } from 'thinkube-style/components/forms-inputs';
 import { CompareChart } from '@/components/CompareChart';
-import { failure, forge, windowSeries, type ReferenceComparison, type Run } from '@/lib/forge';
+import { failure, forge, runLabel, windowSeries, type ReferenceComparison, type Run } from '@/lib/forge';
 
 /** The window sizes, in steps, the comparison is shown by */
 export const WINDOWS = [50, 100, 500, 1000];
@@ -79,7 +79,7 @@ export function ReferenceCard({ run, onChange }: { run: Run; onChange: (run: Run
               <TkSelectContent>
                 {runs.map((r) => (
                   <TkSelectItem key={r.id} value={r.id}>
-                    {r.name}
+                    {`${runLabel(r)} · ${r.status}`}
                   </TkSelectItem>
                 ))}
               </TkSelectContent>
@@ -113,7 +113,7 @@ export function ReferenceCard({ run, onChange }: { run: Run; onChange: (run: Run
         {found && (
           <div className="space-y-4">
             <p className="text-sm">
-              <Link className="underline" to={`/runs/${found.reference.id}`}>{found.reference.name}</Link>
+              <Link className="underline" to={`/runs/${found.reference.id}`}>{runLabel(found.reference)}</Link>
               {' · '}
               {t('reference.summary', {
                 common: found.common_steps.toLocaleString(),
@@ -129,7 +129,7 @@ export function ReferenceCard({ run, onChange }: { run: Run; onChange: (run: Run
             )}
             <div>
               <p className="text-sm font-medium mb-2">{t('reference.curves', { steps: size })}</p>
-              <CompareChart series={windowSeries(found, run.name)} />
+              <CompareChart series={windowSeries(found, run)} />
             </div>
             <div>
               <p className="text-sm font-medium mb-2">{t('reference.differenceTitle', { steps: size })}</p>

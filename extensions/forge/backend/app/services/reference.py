@@ -44,15 +44,20 @@ def shape(run) -> Dict[str, Any]:
     return out
 
 
+def label(run) -> str:
+    """A run's name and the start of its id: several runs can share a name."""
+    return f"{run.name} ({run.id[:8]})"
+
+
 def differences(run, reference) -> List[str]:
     """Why the two runs' losses are not comparable step by step: one line per difference, empty when they are."""
     for which in (run, reference):
         if which.kind == "task":
-            return [f"{which.name} is a task run: it trains no loss to compare"]
+            return [f"{label(which)} is a task run: it trains no loss to compare"]
         if not plan_of(which):
-            return [f"{which.name} has no plan yet: its samples per update are not known"]
+            return [f"{label(which)} has no plan yet: its samples per update are not known"]
     mine, theirs = shape(run), shape(reference)
-    return [f"{name}: {mine.get(name)} in {run.name}, {theirs.get(name)} in {reference.name}"
+    return [f"{name}: {mine.get(name)} in {label(run)}, {theirs.get(name)} in {label(reference)}"
             for name in dict.fromkeys([*mine, *theirs]) if mine.get(name) != theirs.get(name)]
 
 

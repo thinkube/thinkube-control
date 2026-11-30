@@ -19,7 +19,7 @@ def plan(batch=4, steps=26697, task="choice"):
 
 
 def run(name, rows=106785, epochs=1, kind="finetune", progress_plan=None, **plan_args):
-    return SimpleNamespace(name=name, kind=kind, job={"epochs": epochs}, dataset={"train": {"rows": rows}},
+    return SimpleNamespace(id=f"{name}0000000-uuid", name=name, kind=kind, job={"epochs": epochs}, dataset={"train": {"rows": rows}},
                            plan=plan(**plan_args), progress={"plan": progress_plan} if progress_plan else None)
 
 
@@ -30,27 +30,27 @@ def test_runs_that_read_the_same_samples_at_each_step_are_comparable():
 # The datasets may differ; what counts is how many samples each step reads
 def test_each_difference_is_named_with_both_values():
     found = reference.differences(run("a", batch=4, rows=106785), run("b", batch=8, rows=53172, steps=6647))
-    assert "samples per update: 4 in a, 8 in b" in found
-    assert "training rows: 106785 in a, 53172 in b" in found
-    assert "planned steps: 26697 in a, 6647 in b" in found
-    assert reference.differences(run("a", epochs=1), run("b", epochs=2)) == ["epochs: 1 in a, 2 in b"]
+    assert "samples per update: 4 in a (a0000000), 8 in b (b0000000)" in found
+    assert "training rows: 106785 in a (a0000000), 53172 in b (b0000000)" in found
+    assert "planned steps: 26697 in a (a0000000), 6647 in b (b0000000)" in found
+    assert reference.differences(run("a", epochs=1), run("b", epochs=2)) == ["epochs: 1 in a (a0000000), 2 in b (b0000000)"]
 
 
 def test_a_tagging_run_is_not_comparable_with_a_choice_run():
     found = reference.differences(run("a"), run("t", task="tagging"))
-    assert "task: choice in a, tagging in t" in found
+    assert "task: choice in a (a0000000), tagging in t (t0000000)" in found
 
 
 def test_the_trainings_own_plan_counts_once_it_trains():
     trained = run("a", progress_plan=plan(batch=8))
-    assert reference.differences(trained, run("b")) == ["samples per update: 8 in a, 4 in b"]
+    assert reference.differences(trained, run("b")) == ["samples per update: 8 in a (a0000000), 4 in b (b0000000)"]
 
 
 def test_a_run_without_a_plan_or_a_task_run_is_not_comparable():
     unplanned = run("a")
     unplanned.plan = None
-    assert reference.differences(unplanned, run("b")) == ["a has no plan yet: its samples per update are not known"]
-    assert reference.differences(run("b"), run("m", kind="task")) == ["m is a task run: it trains no loss to compare"]
+    assert reference.differences(unplanned, run("b")) == ["a (a0000000) has no plan yet: its samples per update are not known"]
+    assert reference.differences(run("b"), run("m", kind="task")) == ["m (m0000000) is a task run: it trains no loss to compare"]
 
 
 def points(values, first=1):
@@ -126,7 +126,7 @@ def test_a_reference_that_reads_other_samples_is_refused(api):
     a, b = stored(api.db, "a", batch=4), stored(api.db, "b", batch=8)
     answer = api.put(f"/api/v1/runs/{a.id}/reference", json={"reference_run_id": b.id})
     assert answer.status_code == 409
-    assert "samples per update: 4 in a, 8 in b" in answer.json()["detail"]
+    assert f"samples per update: 4 in a ({a.id[:8]}), 8 in b ({b.id[:8]})" in answer.json()["detail"]
     api.db.refresh(a)
     assert a.reference_run_id is None
 

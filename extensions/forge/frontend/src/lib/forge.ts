@@ -506,12 +506,17 @@ export interface ReferenceComparison {
   windows: LossWindow[];
 }
 
+/** A run's name and the start of its id: several runs can share a name */
+export function runLabel(run: { id: string; name: string }): string {
+  return `${run.name} (${run.id.slice(0, 8)})`;
+}
+
 /** The two curves of a comparison by window, at the end step of each window, for CompareChart */
-export function windowSeries(found: ReferenceComparison, name: string): { name: string; points: Point[] }[] {
+export function windowSeries(found: ReferenceComparison, run: { id: string; name: string }): { name: string; points: Point[] }[] {
   const at = (w: LossWindow) => w.from + w.steps - 1;
   return [
-    { name, points: found.windows.map((w) => ({ step: at(w), value: w.mean })) },
-    { name: found.reference.name, points: found.windows.map((w) => ({ step: at(w), value: w.reference_mean })) },
+    { name: runLabel(run), points: found.windows.map((w) => ({ step: at(w), value: w.mean })) },
+    { name: runLabel(found.reference), points: found.windows.map((w) => ({ step: at(w), value: w.reference_mean })) },
   ];
 }
 

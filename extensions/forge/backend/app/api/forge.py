@@ -461,7 +461,8 @@ def _not_comparable(run: Run, other: Run) -> None:
     found = reference.differences(run, other)
     if found:
         raise HTTPException(status_code=409, detail=(
-            f"{run.name} and {other.name} do not read the same samples at each step, so their losses are not "
+            f"{reference.label(run)} and {reference.label(other)} do not read the same samples at each step, so "
+            "their losses are not "
             f"compared step by step: {'; '.join(found)}"))
 
 
