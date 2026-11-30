@@ -447,6 +447,8 @@ export interface Run {
   when: When;
   across_slots: boolean;
   position: number | null;
+  /** The run whose training loss this run's is compared with, step by step */
+  reference_run_id: string | null;
   queue_on_plan: boolean;
   priority: number;
   paused_by: 'slot' | 'user' | 'preempted' | null;
@@ -477,6 +479,40 @@ export interface Run {
 export interface Point {
   step: number;
   value: number;
+}
+
+/** One window of the comparison with the reference run: each run's mean loss over its common steps */
+export interface LossWindow {
+  from: number;
+  to: number;
+  steps: number;
+  mean: number;
+  reference_mean: number;
+  /** this run's mean less the reference's: negative where this run is lower */
+  difference: number;
+}
+
+/** A run's training loss beside its reference run's, on the steps both logged */
+export interface ReferenceComparison {
+  reference: { id: string; name: string; status: string };
+  window: number;
+  common_steps: number;
+  steps: number;
+  reference_steps: number;
+  mean_difference: number | null;
+  lower_share: number | null;
+  higher_share: number | null;
+  equal_share: number | null;
+  windows: LossWindow[];
+}
+
+/** The two curves of a comparison by window, at the end step of each window, for CompareChart */
+export function windowSeries(found: ReferenceComparison, name: string): { name: string; points: Point[] }[] {
+  const at = (w: LossWindow) => w.from + w.steps - 1;
+  return [
+    { name, points: found.windows.map((w) => ({ step: at(w), value: w.mean })) },
+    { name: found.reference.name, points: found.windows.map((w) => ({ step: at(w), value: w.reference_mean })) },
+  ];
 }
 
 export interface Progress {
@@ -568,6 +604,10 @@ export const forge = {
   connectWorker: () => api.post<WorkerStatus>('/worker/connect').then((r) => r.data),
   disconnectWorker: () => api.delete<WorkerStatus>('/worker/connect').then((r) => r.data),
   progress: (id: string) => api.get<Progress | null>(`/runs/${id}/progress`).then((r) => r.data),
+  setReference: (id: string, reference_run_id: string | null) =>
+    api.put<Run>(`/runs/${id}/reference`, { reference_run_id }).then((r) => r.data),
+  reference: (id: string, window: number) =>
+    api.get<ReferenceComparison>(`/runs/${id}/reference`, { params: { window } }).then((r) => r.data),
   model: (id: string) => api.get<ModelStatus>(`/runs/${id}/model`).then((r) => r.data),
   loadModel: (id: string, node: string | null) =>
     api.post<ModelChange>(`/runs/${id}/model/load`, { node }).then((r) => r.data),

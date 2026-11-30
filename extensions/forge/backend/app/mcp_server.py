@@ -23,6 +23,8 @@ TOOLS = [
     "forge_list_runs",
     "forge_get_run",
     "forge_run_progress",
+    "forge_set_reference",
+    "forge_compare_with_reference",
     "forge_plan_again",
     "forge_queue_run",
     "forge_set_run_priority",

@@ -21,6 +21,7 @@ import { LossChart } from '@/components/LossChart';
 import { MilestonesCard } from '@/components/MilestonesCard';
 import { EpochScoresCard } from '@/components/EpochScoresCard';
 import { PlanCard } from '@/components/PlanCard';
+import { ReferenceCard } from '@/components/ReferenceCard';
 import { RunStateBadge } from '@/components/RunStateBadge';
 import { TrainingProgress } from '@/components/TrainingProgress';
 import {
@@ -361,6 +362,8 @@ export default function RunPage() {
       {run.milestones && (
         <MilestonesCard settings={run.milestones} made={run.progress?.milestones ?? []} next={run.progress?.next_milestone} />
       )}
+
+      {!isTask && <ReferenceCard run={run} onChange={setRun} />}
 
       {plan && <PlanCard plan={plan} run={run} title={run.progress?.plan ? t('run.trainingPlan') : t('plan.title')} />}
 

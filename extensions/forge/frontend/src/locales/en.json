@@ -528,5 +528,19 @@
     "step": "Step",
     "score": "Score",
     "best": "Best so far: epoch {{epoch}}, the mean of the accuracies and LAS."
+  },
+  "reference": {
+    "title": "Reference run",
+    "help": "Another run whose training loss this run's is compared with, step by step. Forge accepts only a run that reads the same number of samples at each step: the same task, samples per update, training rows, epochs and planned steps.",
+    "choose": "Choose a reference run",
+    "remove": "Remove the reference",
+    "window": "Window",
+    "windowOf": "{{steps}} steps",
+    "failed": "The comparison could not be made",
+    "summary": "{{common}} common steps: this run is lower on {{lower}}, higher on {{higher}}, equal on {{equal}}.",
+    "meanDifference": "Mean difference (this run less the reference): {{value}}",
+    "curves": "Mean loss by window of {{steps}} steps",
+    "differenceTitle": "Difference by window of {{steps}} steps (below 0: this run is lower)",
+    "difference": "Difference"
   }
 }

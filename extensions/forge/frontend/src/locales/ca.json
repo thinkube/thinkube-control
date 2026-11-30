@@ -528,5 +528,19 @@
     "step": "Pas",
     "score": "Puntuació",
     "best": "La millor fins ara: època {{epoch}}, la mitjana de les exactituds i el LAS."
+  },
+  "reference": {
+    "title": "Execució de referència",
+    "help": "Una altra execució amb la pèrdua d'entrenament de la qual es compara la d'aquesta, pas a pas. Forge només accepta una execució que llegeixi el mateix nombre de mostres a cada pas: la mateixa tasca, mostres per actualització, files d'entrenament, èpoques i passos previstos.",
+    "choose": "Triar una execució de referència",
+    "remove": "Treure la referència",
+    "window": "Finestra",
+    "windowOf": "{{steps}} passos",
+    "failed": "No s'ha pogut fer la comparació",
+    "summary": "{{common}} passos en comú: aquesta execució és més baixa en {{lower}}, més alta en {{higher}}, igual en {{equal}}.",
+    "meanDifference": "Diferència mitjana (aquesta execució menys la referència): {{value}}",
+    "curves": "Pèrdua mitjana per finestra de {{steps}} passos",
+    "differenceTitle": "Diferència per finestra de {{steps}} passos (per sota de 0: aquesta execució és més baixa)",
+    "difference": "Diferència"
   }
 }

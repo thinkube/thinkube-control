@@ -528,5 +528,19 @@
     "step": "Paso",
     "score": "Puntuación",
     "best": "La mejor hasta ahora: época {{epoch}}, la media de las exactitudes y el LAS."
+  },
+  "reference": {
+    "title": "Ejecución de referencia",
+    "help": "Otra ejecución con cuya pérdida de entrenamiento se compara la de esta, paso a paso. Forge solo acepta una ejecución que lea el mismo número de muestras en cada paso: la misma tarea, muestras por actualización, filas de entrenamiento, épocas y pasos previstos.",
+    "choose": "Elegir una ejecución de referencia",
+    "remove": "Quitar la referencia",
+    "window": "Ventana",
+    "windowOf": "{{steps}} pasos",
+    "failed": "No se pudo hacer la comparación",
+    "summary": "{{common}} pasos en común: esta ejecución es más baja en {{lower}}, más alta en {{higher}}, igual en {{equal}}.",
+    "meanDifference": "Diferencia media (esta ejecución menos la referencia): {{value}}",
+    "curves": "Pérdida media por ventana de {{steps}} pasos",
+    "differenceTitle": "Diferencia por ventana de {{steps}} pasos (por debajo de 0: esta ejecución es más baja)",
+    "difference": "Diferencia"
   }
 }

@@ -93,6 +93,8 @@ class Run(Base):
     across_slots = Column(Boolean, nullable=False, server_default=false())
     # Order among the node's waiting runs, lowest first
     position = Column(Integer, nullable=True)
+    # The run whose training loss this run's is compared with, step by step (app/services/reference.py)
+    reference_run_id = Column(String(36), nullable=True)
     # Queue the run as soon as its plan is ready
     queue_on_plan = Column(Boolean, nullable=False, server_default=false())
     # 1 (highest) to 5 (lowest): work on the node with a higher priority makes
@@ -153,6 +155,7 @@ class Run(Base):
             "when": self.when,
             "across_slots": self.across_slots,
             "position": self.position,
+            "reference_run_id": self.reference_run_id,
             "queue_on_plan": self.queue_on_plan,
             "priority": self.priority,
             "paused_by": self.paused_by,

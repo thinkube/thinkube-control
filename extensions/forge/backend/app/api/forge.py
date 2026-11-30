@@ -17,8 +17,8 @@ from app.core.config import settings
 from app.core.security import User, get_current_user, oauth2_scheme
 from app.db.session import get_db
 from app.models.forge import Run, Slot, WorkerCredential
-from app.services import (chat_template, control, datasets, gateway, mlflow, runfiles, runs, scheduled,
-                          slots, worker)
+from app.services import (chat_template, control, datasets, gateway, mlflow, reference, runfiles, runs,
+                          scheduled, slots, worker)
 
 router = APIRouter()
 
@@ -449,6 +449,60 @@ async def run_progress(run_id: str, user: User = Depends(get_current_user), db: 
         run.mlflow_run_id = found["mlflow_run_id"]
         db.commit()
     return found
+
+
+class ReferenceRequest(BaseModel):
+    reference_run_id: Optional[str] = Field(None, description="the run to compare this run's training loss with; "
+                                                              "null removes the reference")
+
+
+def _not_comparable(run: Run, other: Run) -> None:
+    """Refuses a pair whose losses at one step are not comparable, naming each difference."""
+    found = reference.differences(run, other)
+    if found:
+        raise HTTPException(status_code=409, detail=(
+            f"{run.name} and {other.name} do not read the same samples at each step, so their losses are not "
+            f"compared step by step: {'; '.join(found)}"))
+
+
+@router.put("/runs/{run_id}/reference", operation_id="forge_set_reference")
+async def set_reference(run_id: str, request: ReferenceRequest, user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Choose the reference run of a run: the run its training loss is compared with, step by step
+    (forge_compare_with_reference). Refused unless both runs read the same samples at each step: the same task,
+    samples (or subwords) per update, training rows, epochs or steps asked for, and planned steps; the refusal
+    names each difference. Null removes the reference."""
+    run = _run(db, run_id)
+    if request.reference_run_id is not None:
+        if request.reference_run_id == run.id:
+            raise HTTPException(status_code=422, detail="a run is not its own reference")
+        _not_comparable(run, _run(db, request.reference_run_id))
+    run.reference_run_id = request.reference_run_id
+    db.commit()
+    db.refresh(run)
+    return _run_dict(run)
+
+
+@router.get("/runs/{run_id}/reference", operation_id="forge_compare_with_reference")
+async def compare_with_reference(run_id: str, window: int = Query(reference.WINDOW, ge=1, le=100000),
+                                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The run's training loss beside its reference run's, on the steps both logged: each one's mean over windows
+    of `window` steps and their difference (this run less the reference, negative where this run is lower), the
+    mean difference, and the share of the common steps where this run's loss is lower, higher or equal. The pair is
+    checked again, as forge_set_reference checks it, since a plan made again can change what a step reads."""
+    run = _run(db, run_id)
+    if run.reference_run_id is None:
+        raise HTTPException(status_code=404, detail=f"run {run.name} has no reference run; choose one with "
+                                                    "forge_set_reference")
+    other = _run(db, run.reference_run_id)
+    _not_comparable(run, other)
+    try:
+        mine = await mlflow.metric(run.id, "loss")
+        theirs = await mlflow.metric(other.id, "loss")
+    except mlflow.MlflowError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"reference": {"id": other.id, "name": other.name, "status": other.status},
+            **reference.compare(mine or [], theirs or [], window)}
 
 
 class Replan(BaseModel):

@@ -73,33 +73,42 @@ def by_step(values: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"step": step, "value": latest[step]["value"]} for step in sorted(latest)]
 
 
+async def _training_run(client: httpx.AsyncClient, token: str, forge_run_id: str) -> Optional[Dict[str, Any]]:
+    """{"experiment_id", "info": the MLflow run's info} of a Forge run's training, or None while it has not started
+    its MLflow run."""
+    experiment = await client.get(f"{settings.MLFLOW_URL}/api/2.0/mlflow/experiments/get-by-name",
+                                  params={"experiment_name": EXPERIMENT},
+                                  headers={"Authorization": f"Bearer {token}"})
+    if experiment.status_code == 404:
+        return None
+    if experiment.status_code >= 400:
+        raise MlflowError(f"MLflow answered experiments/get-by-name with {experiment.status_code}")
+    experiment_id = experiment.json()["experiment"]["experiment_id"]
+    found = await _call(client, token, "POST", "runs/search", json={
+        "experiment_ids": [experiment_id],
+        "filter": f"tags.`forge.run_id` = '{forge_run_id}'",
+        "max_results": 10,
+    })
+    # The training's run, not an export's
+    runs: List[Dict[str, Any]] = [
+        r for r in found.get("runs", [])
+        if not any(t["key"] == "forge.export" for t in r.get("data", {}).get("tags", []))
+    ]
+    if not runs:
+        return None
+    return {"experiment_id": experiment_id, "info": runs[0]["info"]}
+
+
 async def progress(forge_run_id: str) -> Optional[Dict[str, Any]]:
     """The MLflow run of a Forge run with its metric histories, or None
     while the training has not started its MLflow run."""
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         try:
             token = await _token(client)
-            experiment = await client.get(f"{settings.MLFLOW_URL}/api/2.0/mlflow/experiments/get-by-name",
-                                          params={"experiment_name": EXPERIMENT},
-                                          headers={"Authorization": f"Bearer {token}"})
-            if experiment.status_code == 404:
+            training = await _training_run(client, token, forge_run_id)
+            if training is None:
                 return None
-            if experiment.status_code >= 400:
-                raise MlflowError(f"MLflow answered experiments/get-by-name with {experiment.status_code}")
-            experiment_id = experiment.json()["experiment"]["experiment_id"]
-            found = await _call(client, token, "POST", "runs/search", json={
-                "experiment_ids": [experiment_id],
-                "filter": f"tags.`forge.run_id` = '{forge_run_id}'",
-                "max_results": 10,
-            })
-            # The training's run, not an export's
-            runs: List[Dict[str, Any]] = [
-                r for r in found.get("runs", [])
-                if not any(t["key"] == "forge.export" for t in r.get("data", {}).get("tags", []))
-            ]
-            if not runs:
-                return None
-            info = runs[0]["info"]
+            experiment_id, info = training["experiment_id"], training["info"]
             histories = {}
             for metric in METRICS:
                 histories[metric] = by_step(await _history(client, token, info["run_id"], metric))
@@ -111,6 +120,20 @@ async def progress(forge_run_id: str) -> Optional[Dict[str, Any]]:
         "url": f"{settings.MLFLOW_URL}/#/experiments/{experiment_id}/runs/{info['run_id']}",
         "metrics": histories,
     }
+
+
+async def metric(forge_run_id: str, name: str) -> Optional[List[Dict[str, Any]]]:
+    """One metric of a Forge run's training, one value a step; None while the training has not started its MLflow
+    run."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        try:
+            token = await _token(client)
+            training = await _training_run(client, token, forge_run_id)
+            if training is None:
+                return None
+            return by_step(await _history(client, token, training["info"]["run_id"], name))
+        except httpx.HTTPError as e:
+            raise MlflowError(f"MLflow did not answer: {e}")
 
 
 async def model_folder(model_id: str) -> str:
