@@ -96,7 +96,9 @@ RECIPE_FIELDS = ("rank", "alpha", "dropout", "targets", "learning_rate", "schedu
                  # a tagging job's (Meep²'s task tagging)
                  "labels", "words", "bottleneck", "head_dropout", "keep", "average_last", "decode")
 OVERRIDE_FIELDS = ("attention", "liger", "padding_free", "fused_lora", "compile_layers", "checkpointed_layers",
-                   "selective_layers", "micro_batch", "milestone_engine")
+                   "selective_layers", "micro_batch", "milestone_engine",
+                   # a choice job's: the padded tokens one forward pass reads at most, several questions together
+                   "pass_tokens")
 # Decisions that are fields of the job itself: how many steps apart the evaluations are, and the GPUs of the node a
 # choice job trains on, each with its own copy of the model
 JOB_FIELDS = ("eval_every", "gpus")

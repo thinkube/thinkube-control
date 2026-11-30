@@ -565,3 +565,8 @@ def test_an_evaluation_set_needs_targets_its_split_and_its_group_column():
         runs.evaluation_of(None, 0.1, found)
     with pytest.raises(ValueError, match="an evaluation set apart from the run's dataset is a choice run's"):
         runs.meepsquared_job("qlora", 1000, None, {}, {"dataset": found})
+
+
+def test_a_choice_run_sets_the_padded_tokens_of_a_forward_pass():
+    job = runs.meepsquared_job("qlora", None, 1, {"pass_tokens": 4096, "candidates_per_pass": 4}, task="choice")
+    assert job["overrides"] == {"pass_tokens": 4096} and job["recipe"] == {"candidates_per_pass": 4}
