@@ -60,7 +60,7 @@ class ModelEntry(BaseModel):
     stop_tokens: List[str] = Field(default_factory=list)
     license: Optional[str] = None
     gated: bool = False
-    # What the model is fit for: "agent" (Tandem offers it), "vision" (images).
+    # What the model is fit for: "agent" (Tandem offers it), "vision" (images), "video".
     capabilities: List[str] = Field(default_factory=list)
     # Gateway names that answer as this model, such as thinkube-fast.
     aliases: List[str] = Field(default_factory=list)

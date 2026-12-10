@@ -106,6 +106,7 @@ func TestListModelsDescribesEachModelForAgents(t *testing.T) {
 		{"id":"org/flash","name":"Flash","state":"available","aliases":["thinkube-flash"],
 		 "capabilities":["agent","vision"],"default_agent":true,"max_output":32768,"served_context_length":262144,
 		 "context_length":262144,"reasoning_format":"qwen3"},
+		{"id":"org/omni","name":"Omni","state":"available","capabilities":["vision","video"]},
 		{"id":"org/embed","name":"Embed","state":"deployable"}]}`)
 	defer backend.Close()
 
@@ -127,6 +128,9 @@ func TestListModelsDescribesEachModelForAgents(t *testing.T) {
 	}
 	if fmt.Sprint(byID["thinkube-flash"]) != fmt.Sprint(flash) {
 		t.Fatalf("the alias does not describe its model: %v", byID["thinkube-flash"])
+	}
+	if fmt.Sprint(byID["org/omni"]["input"]) != "[text image video]" {
+		t.Fatalf("omni inputs: %v", byID["org/omni"])
 	}
 	embed := byID["org/embed"]
 	if fmt.Sprint(embed["capabilities"]) != "[]" || embed["context_window"] != nil || embed["reasoning_format"] != nil || fmt.Sprint(embed["input"]) != "[text]" {

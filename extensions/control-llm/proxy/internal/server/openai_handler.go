@@ -184,7 +184,7 @@ func (h *OpenAIHandler) forwardStream(r *http.Request, w http.ResponseWriter, ba
 // listed too, after the models and by name, with `root` naming the model it
 // points to; a model's own `root` is its id. An app reads `root` to know which
 // model an alias names before it calls it. Every entry carries a `thinkube`
-// object: the model's state, aliases, capabilities ("agent", "vision"),
+// object: the model's state, aliases, capabilities ("agent", "vision", "video"),
 // whether it is the agent default, its inputs, its reasoning format, the
 // context its backend serves it with (context_window), the length it supports
 // (context_length) and the answer budget agents reserve. The backend route carries a
@@ -262,8 +262,11 @@ func (h *OpenAIHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 		}
 		input := []string{"text"}
 		for _, c := range m.Capabilities {
-			if c == "vision" {
+			switch c {
+			case "vision":
 				input = append(input, "image")
+			case "video":
+				input = append(input, "video")
 			}
 		}
 		info := &thinkubeModel{
@@ -541,4 +544,3 @@ func (h *OpenAIHandler) recordUsage(body []byte, model, backend string) {
 		metrics.TokensTotal.WithLabelValues("openai", model, backend, "output").Add(float64(resp.Usage.CompletionTokens))
 	}
 }
-
