@@ -18,5 +18,5 @@ def test_the_same_platform_with_other_spaces_is_the_same_requirement():
 
 
 def test_without_a_marker_the_name_decides():
-    assert requirement_key("tk-llebre @ git+https://x@a") == requirement_key("tk_llebre @ git+https://x@b")
+    assert requirement_key("tk-llm @ git+https://x@a") == requirement_key("tk_llm @ git+https://x@b")
     assert requirement_key("transformers==5.20.2") == ("transformers", "")

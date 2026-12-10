@@ -21,7 +21,7 @@
 # Required variables:
 #   - venv_name: name of the venv
 #   - package: the pip requirement to install, as a single argument
-#     (for example 'tk-llebre[qlora] @ git+https://github.com/thinkube/llebre@<commit>')
+#     (for example 'meepsquared @ git+https://github.com/thinkube/meepsquared@<commit>')
 #   - constraints: the venv's version pins ('name==version'), which the install
 #     must keep; pip resolves with them as constraints, first without installing,
 #     so an update that would change a pin fails before anything changes

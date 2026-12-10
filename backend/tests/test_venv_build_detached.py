@@ -407,21 +407,21 @@ def _run_package_update(monkeypatch, venv, package, return_code):
 
 
 def test_a_package_update_replaces_the_requirement_of_the_same_name(monkeypatch):
-    venv = custom_venv("llebre", ["amd64", "arm64"])
-    venv.packages = ["numpy", "tk-llebre[qlora] @ git+https://github.com/thinkube/llebre@aaaa"]
+    venv = custom_venv("meepsquared", ["amd64", "arm64"])
+    venv.packages = ["numpy", "meepsquared[test] @ git+https://github.com/thinkube/meepsquared@aaaa"]
     venv.status = "building"
-    new = "tk-llebre[qlora] @ git+https://github.com/thinkube/llebre@bbbb"
+    new = "meepsquared[test] @ git+https://github.com/thinkube/meepsquared@bbbb"
     received = _run_package_update(monkeypatch, venv, new, 0)
 
     assert received["playbook"] == "update_venv_package.yaml" and received["package"] == new
     assert venv.status == "success" and venv.packages == ["numpy", new]
-    assert "Updated tk-llebre" in venv.output
+    assert "Updated meepsquared" in venv.output
 
 
 def test_a_failed_package_update_leaves_the_venv_built_and_says_what_failed(monkeypatch):
-    venv = custom_venv("llebre", ["amd64", "arm64"])
+    venv = custom_venv("meepsquared", ["amd64", "arm64"])
     venv.status = "building"
-    _run_package_update(monkeypatch, venv, "tk-llebre @ git+https://github.com/thinkube/llebre@bbbb", 2)
+    _run_package_update(monkeypatch, venv, "meepsquared @ git+https://github.com/thinkube/meepsquared@bbbb", 2)
 
     assert venv.status == "success" and venv.packages == ["numpy"]
     assert "return code 2" in venv.output and "as it was" in venv.output

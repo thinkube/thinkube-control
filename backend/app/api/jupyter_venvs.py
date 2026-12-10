@@ -598,7 +598,7 @@ class UpdatePackageRequest(BaseModel):
 
 
 def requirement_name(spec: str) -> str:
-    """The distribution name a pip requirement names: 'tk-llebre[qlora] @ git+...' -> 'tk-llebre'."""
+    """The distribution name a pip requirement names: 'tk-llm[openai] @ git+...' -> 'tk-llm'."""
     return re.split(r"[\[@=<>!~; ]", spec.strip(), maxsplit=1)[0].lower().replace("_", "-")
 
 

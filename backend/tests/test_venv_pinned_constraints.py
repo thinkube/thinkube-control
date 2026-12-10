@@ -11,7 +11,7 @@ PACKAGES = [
     "transformers==5.20.2",
     "kubernetes==36.0.3",
     'vllm @ https://example/vllm-linux_aarch64.whl ; platform_machine == "aarch64"',
-    "tk-llebre @ git+https://github.com/thinkube/llebre@abc",
+    "meepsquared @ git+https://github.com/thinkube/meepsquared@abc",
     "unsloth==2026.10.7 --no-deps",
 ]
 
