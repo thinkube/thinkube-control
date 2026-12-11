@@ -51,9 +51,9 @@ REAL_ORIGIN = ("struct_pack(kind := 'real', method := NULL::VARCHAR, model := NU
 MEMORY_LIMIT = "192MB"
 SPILL = Path(tempfile.gettempdir()) / "duckdb-spill"
 # A reader and a writer each hold a whole row group in memory, and a row group is counted in rows, not
-# bytes. Rows of several KiB (a prompt with a list of candidates) make 20,000 rows over 100 MiB, more
-# than MEMORY_LIMIT leaves them. Every split file is written in groups of this many rows.
-ROW_GROUP_ROWS = 2_000
+# bytes. Rows of 16 KiB (a prompt with 64 candidates) make 2,000 rows a group DuckDB cannot allocate
+# within MEMORY_LIMIT; 500 such rows fit. Every split file is written in groups of this many rows.
+ROW_GROUP_ROWS = 500
 # DuckDB starts one thread per core it sees, and each holds its own buffers (a JSON reader's are tens
 # of MiB): on a node with many cores they alone pass MEMORY_LIMIT. One thread keeps a query's memory
 # independent of the node it runs on.
