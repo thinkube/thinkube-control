@@ -20,6 +20,8 @@ account.
   --stop-file names it on the mount. Forge deletes it before a training
   resumes.
 - job.yaml: the Meep² job as the notebook ran it.
+- scores-<number>.json: a scoring's counts, {"scores": {group: {"right", "of"}},
+  "answers"}, written by the scoring job.
 """
 
 import json
@@ -166,6 +168,10 @@ class RunFiles:
 
     async def tagging_scores(self, run) -> Optional[List[Dict[str, Any]]]:
         return await read_json(*self._of(run), TAGGING_SCORES)
+
+    async def scores(self, run, name: str) -> Optional[Dict[str, Any]]:
+        """A scoring's counts, written by its job (app/training/score_notebook.py), or None while it is not there."""
+        return await read_json(*self._of(run), name)
 
     async def request_stop(self, run) -> None:
         await _send("PUT", *self._of(run), STOP, b"stop\n")

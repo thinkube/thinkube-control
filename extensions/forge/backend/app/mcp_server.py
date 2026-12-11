@@ -32,6 +32,7 @@ TOOLS = [
     "forge_pause_run",
     "forge_resume_run",
     "forge_cancel_run",
+    "forge_score_run",
     "forge_queue",
     "forge_order_queue",
     "forge_list_slots",

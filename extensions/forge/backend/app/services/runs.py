@@ -22,6 +22,7 @@ from app.services import runfiles
 MEEPSQUARED_SCRIPT = Path(__file__).resolve().parents[1] / "training" / "meepsquared_notebook.py"
 EXPORT_SCRIPT = Path(__file__).resolve().parents[1] / "training" / "export_notebook.py"
 NVFP4_SCRIPT = Path(__file__).resolve().parents[1] / "training" / "nvfp4_notebook.py"
+SCORE_SCRIPT = Path(__file__).resolve().parents[1] / "training" / "score_notebook.py"
 # The NVFP4 export: the Python environment it runs in, the ModelOpt it is built for, and what the
 # environment holds (transformers in the range nvidia-modelopt[hf] declares)
 NVFP4_KERNEL = "nvfp4"
@@ -613,6 +614,56 @@ def export_request(run: Run, base: Dict[str, Any], quantization: str, node: str)
         "gpus": 0,
         "memory_gb": 16,
         "cpu_cores": 4,
+        "cell_timeout_seconds": 6 * 3600,
+    }
+
+
+def scoring_set(training: Dict[str, Any], columns: List[str], split: str,
+                group_column: Optional[str]) -> Dict[str, Any]:
+    """A split of a dataset to score a choice run on (`training`, as Datasets' /training gives a version, and the
+    version's `columns`): a choice set that maps the column right, which says which candidates are right; and the
+    column whose value groups the rows, each group counted apart."""
+    mapping = training["mapping"]
+    if mapping["kind"] != "choice" or "right" not in mapping["columns"]:
+        raise ValueError(f"{training['name']} must be a choice set that maps the column right, which says which "
+                         "candidates are right")
+    files = {s["name"]: s for s in training["splits"]}
+    if split not in files:
+        raise ValueError(f"{training['name']} has no split {split}; it has {sorted(files)}")
+    if group_column is not None and group_column not in columns:
+        raise ValueError(f"group_column: {training['name']} has no column {group_column}; it has {columns}")
+    return {"id": training["id"], "name": training["name"], "version": training["version"], "mapping": mapping,
+            "split": split, "path": files[split]["path"], "rows": files[split]["rows"], "group_column": group_column}
+
+
+def scores_file(number: int) -> str:
+    """The name of a scoring's counts among the run's files (app/services/runfiles.py)."""
+    return f"scores-{number}.json"
+
+
+def score_request(run: Run, base: Dict[str, Any], scored: Dict[str, Any], number: int,
+                  node: str) -> Dict[str, Any]:
+    """The job that answers a split of a dataset (`scored`, see scoring_set) with the choice model the run saved,
+    and counts the right answers by group: one GPU of the node, and the memory of a plan job, which loads the base
+    model as this job does."""
+    return {
+        "name": f"Forge {run.name}: scoring {number} on {scored['name']}",
+        "priority": run.priority,
+        "notebook": notebook(MEEPSQUARED_KERNEL, SCORE_SCRIPT),
+        "parameters": {
+            "run_id": run.id,
+            "name": run.name,
+            "number": number,
+            "base_model": run.base_model,
+            "set": scored,
+            "mlflow_run_id": run.mlflow_run_id,
+            "scores_file": scores_file(number),
+        },
+        "kernel_name": MEEPSQUARED_KERNEL,
+        "node": node,
+        "gpus": 1,
+        "memory_gb": plan_memory_gb(base),
+        "reserve_memory": True,
         "cell_timeout_seconds": 6 * 3600,
     }
 

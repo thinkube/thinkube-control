@@ -439,6 +439,7 @@ async def get_run(run_id: str, user: User = Depends(get_current_user), token: st
     if run.kind == "task":
         return {**_run_dict(run), "job": None}
     await _refresh_export(db, run, token)
+    await _refresh_scorings(db, run, token)
     job_id = ((run.preprocess or {}).get("job_id") if run.status == "preprocessing"
               else run.plan_job_id if run.status in ("planning", "revising") else run.job_id)
     job = None
@@ -1116,6 +1117,90 @@ async def export_nvfp4(run_id: str, request: Nvfp4Request, user: User = Depends(
         raise _control_failed(e)
     run.nvfp4 = {"model_id": f"{run.model_id}-nvfp4", "calibration_rows": request.calibration_rows,
                  "node": request.node, "job_id": job["job_id"], "status": job["status"], "error": job.get("error")}
+    db.commit()
+    db.refresh(run)
+    return _run_dict(run)
+
+
+# --- Scoring a finished choice run on a split of a dataset -------------------
+
+class ScoreRequest(BaseModel):
+    dataset_id: str = Field(description="a choice dataset of Datasets that maps the column right")
+    dataset_version: Optional[int] = Field(None, description="its version; the latest ready one when not given")
+    split: str = Field("test", description="the split whose questions are answered")
+    group_column: Optional[str] = Field(None, description="a column whose value groups the rows, each group "
+                                                          "counted apart")
+    node: str = Field(description="the GPU node the scoring's job runs on")
+
+
+async def _refresh_scorings(db: Session, run: Run, token: str) -> None:
+    """The scorings' job states, read again from Control while they are open; a completed one's counts, read from
+    the run's files once."""
+    if not run.scorings:
+        return
+    found = []
+    for scoring in run.scorings:
+        if scoring["status"] not in runs.JOB_FINAL:
+            try:
+                job = await control.job(token, scoring["job_id"])
+            except control.ControlError as e:
+                raise _control_failed(e)
+            error = worker.raised(job) if job["status"] == "error" else job.get("error")
+            scoring = {**scoring, "status": job["status"], "error": error}
+        if scoring["status"] == "completed" and scoring.get("scores") is None:
+            try:
+                sent = await runfiles.RunFiles().scores(run, runs.scores_file(scoring["number"]))
+            except runfiles.RunFilesError as e:
+                raise HTTPException(status_code=502, detail=str(e))
+            if sent is None:
+                scoring = {**scoring, "status": "error", "error": f"the job completed and sent no "
+                                                                  f"{runs.scores_file(scoring['number'])}"}
+            else:
+                scoring = {**scoring, "scores": sent["scores"], "answers": sent["answers"]}
+        found.append(scoring)
+    run.scorings = found
+    db.commit()
+    db.refresh(run)
+
+
+@router.post("/runs/{run_id}/score", operation_id="forge_score_run")
+async def score_run(run_id: str, request: ScoreRequest, user: User = Depends(get_current_user),
+                    token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+    """Answer each question of a split of a choice dataset with the choice model a completed choice run saved, and
+    count the right answers by group: a job of the Scheduler with one GPU of the node. The run's scorings list it;
+    once its job completes, its "scores" are {group: {"right", "of"}}, and each row's answer is in the run's
+    folder, scores/<number>/answers.jsonl."""
+    run = _run(db, run_id)
+    if (run.job or {}).get("task") != "choice" or run.status != "completed":
+        raise HTTPException(status_code=409, detail=f"run {run.name} is not a completed choice run")
+    await _refresh_scorings(db, run, token)
+    busy = worker.Worker._forge_work(db, request.node)
+    if busy:
+        raise HTTPException(status_code=409, detail=f"{request.node} holds run {busy[0].name} on its GPU; score when "
+                                                    "it is free")
+    try:
+        training = await datasets.training(token, request.dataset_id, request.dataset_version)
+        columns = [c["name"] for c in
+                   (await datasets.version(token, request.dataset_id, training["version"]))["columns"]]
+    except datasets.DatasetsError as e:
+        raise _datasets_failed(e)
+    try:
+        scored = runs.scoring_set(training, columns, request.split, request.group_column)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    base = next((m for m in await _catalog(token) if m["id"] == run.base_model), None)
+    if base is None:
+        raise HTTPException(status_code=409, detail=f"the base model {run.base_model} is no longer in the catalogue")
+    number = len(run.scorings or []) + 1
+    try:
+        job = await control.run_job(token, runs.score_request(run, base, scored, number, request.node))
+    except control.ControlError as e:
+        raise _control_failed(e)
+    run.scorings = [*(run.scorings or []), {
+        "number": number, "dataset_id": scored["id"], "name": scored["name"], "version": scored["version"],
+        "split": scored["split"], "group_column": scored["group_column"], "rows": scored["rows"],
+        "node": request.node, "job_id": job["job_id"], "status": job["status"], "error": job.get("error"),
+        "scores": None}]
     db.commit()
     db.refresh(run)
     return _run_dict(run)

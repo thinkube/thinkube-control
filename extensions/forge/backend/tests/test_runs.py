@@ -570,3 +570,22 @@ def test_an_evaluation_set_needs_targets_its_split_and_its_group_column():
 def test_a_choice_run_sets_the_padded_tokens_of_a_forward_pass():
     job = runs.meepsquared_job("qlora", None, 1, {"pass_tokens": 4096, "candidates_per_pass": 4}, task="choice")
     assert job["overrides"] == {"pass_tokens": 4096} and job["recipe"] == {"candidates_per_pass": 4}
+
+
+def test_a_scoring_answers_a_choice_split_that_maps_right_on_one_gpu():
+    with pytest.raises(ValueError, match="must be a choice set that maps the column right"):
+        runs.scoring_set(EVAL_SET, EVAL_COLUMNS, "train", None)
+    with pytest.raises(ValueError, match="has no split test"):
+        runs.scoring_set(CHOICE_SET, CHOICE_COLUMNS, "test", None)
+    with pytest.raises(ValueError, match="group_column: jev-key has no column kind"):
+        runs.scoring_set(CHOICE_SET, CHOICE_COLUMNS, "train", "kind")
+    scored = runs.scoring_set(CHOICE_SET, CHOICE_COLUMNS, "train", "article")
+    assert (scored["rows"], scored["group_column"]) == (201, "article")
+    request = runs.score_request(a_run(), BASE, scored, 2, "tkspark")
+    for cell in request["notebook"]["cells"]:
+        compile(cell["source"], "cell", "exec")
+    p = request["parameters"]
+    assert (request["kernel_name"], request["gpus"], request["node"]) == ("meepsquared", 1, "tkspark")
+    assert (p["number"], p["scores_file"], p["set"]["path"]) == (2, "scores-2.json",
+                                                                 "artifacts/3/k/artifacts/data/train.parquet")
+    assert request["memory_gb"] == runs.plan_memory_gb(BASE)
