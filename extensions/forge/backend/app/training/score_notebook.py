@@ -5,7 +5,8 @@
 # Python environment, with one GPU of a node. It loads the choice model a
 # finished run saved (Meep²'s MeepChooser), answers each question of a split of
 # a dataset, and counts the right answers by group. Each row's answer goes to
-# the run's folder, scores/<number>/answers.jsonl; the counts go to the run's
+# the run's folder, scores/<number>/answers.jsonl, as soon as it is found, and
+# every 100 rows the log shows the share right so far; the counts go to the run's
 # files in MLflow, forge/scores-<number>.json, where Forge reads them.
 # PARAMETERS, the scoring as app/services/runs.py builds it, is set before it
 # from FORGE_PARAMETERS. Each "# %%" line starts a part of it.
@@ -49,14 +50,17 @@ print(f"{S['rows']} questions in {QUESTIONS}")
 
 # %% Answer and count
 import meepsquared as m2
+from meepsquared.chooser import progress_text
 
 chooser = m2.MeepChooser.from_pretrained(MODEL, model=tkm.mirrored_model_path(P["base_model"]))
 began = time.time()
 
 
-def progress(done):
+def progress(done, counts):
+    # Each answer is in answers.jsonl as soon as it is found; every 100 rows, the share right so far
     if done % 100 == 0 or done == S["rows"]:
-        print(f"{done} of {S['rows']} answered, {time.time() - began:.0f} s", flush=True)
+        print(f"{done} of {S['rows']} answered, {time.time() - began:.0f} s; right so far: "
+              f"{progress_text(counts)}", flush=True)
 
 
 scores = chooser.score(str(QUESTIONS), OUT, progress)
