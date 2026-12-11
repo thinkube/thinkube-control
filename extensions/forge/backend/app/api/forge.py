@@ -1131,6 +1131,8 @@ class ScoreRequest(BaseModel):
     group_column: Optional[str] = Field(None, description="a column whose value groups the rows, each group "
                                                           "counted apart")
     node: str = Field(description="the GPU node the scoring's job runs on")
+    gpus: int = Field(1, ge=1, description="the GPUs of the node the scoring uses: one process on each, answering "
+                                           "its share of the rows")
 
 
 async def _refresh_scorings(db: Session, run: Run, token: str) -> None:
@@ -1193,7 +1195,8 @@ async def score_run(run_id: str, request: ScoreRequest, user: User = Depends(get
         raise HTTPException(status_code=409, detail=f"the base model {run.base_model} is no longer in the catalogue")
     number = len(run.scorings or []) + 1
     try:
-        job = await control.run_job(token, runs.score_request(run, base, scored, number, request.node))
+        job = await control.run_job(token, runs.score_request(run, base, scored, number, request.node,
+                                                              request.gpus))
     except control.ControlError as e:
         raise _control_failed(e)
     run.scorings = [*(run.scorings or []), {

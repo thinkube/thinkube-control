@@ -642,10 +642,10 @@ def scores_file(number: int) -> str:
 
 
 def score_request(run: Run, base: Dict[str, Any], scored: Dict[str, Any], number: int,
-                  node: str) -> Dict[str, Any]:
+                  node: str, gpus: int = 1) -> Dict[str, Any]:
     """The job that answers a split of a dataset (`scored`, see scoring_set) with the choice model the run saved,
-    and counts the right answers by group: one GPU of the node, and the memory of a plan job, which loads the base
-    model as this job does."""
+    and counts the right answers by group: `gpus` GPUs of the node, one process on each answering its share of the
+    rows, and for each the memory of a plan job, which loads the base model as each process does."""
     return {
         "name": f"Forge {run.name}: scoring {number}",
         "priority": run.priority,
@@ -658,11 +658,12 @@ def score_request(run: Run, base: Dict[str, Any], scored: Dict[str, Any], number
             "set": scored,
             "mlflow_run_id": run.mlflow_run_id,
             "scores_file": scores_file(number),
+            "gpus": gpus,
         },
         "kernel_name": MEEPSQUARED_KERNEL,
         "node": node,
-        "gpus": 1,
-        "memory_gb": plan_memory_gb(base),
+        "gpus": gpus,
+        "memory_gb": plan_memory_gb(base) * gpus,
         "reserve_memory": True,
         "cell_timeout_seconds": 6 * 3600,
     }

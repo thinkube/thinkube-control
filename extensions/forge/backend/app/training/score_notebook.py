@@ -2,17 +2,24 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The script a Forge scoring's job runs at the Scheduler, in the meepsquared
-# Python environment, with one GPU of a node. It loads the choice model a
-# finished run saved (Meep²'s MeepChooser), answers each question of a split of
-# a dataset, and counts the right answers by group. Each row's answer goes to
-# the run's folder, scores/<number>/answers.jsonl, as soon as it is found, and
-# every 100 rows the log shows the share right so far; the counts go to the run's
-# files in MLflow, forge/scores-<number>.json, where Forge reads them.
+# Python environment, with one or more GPUs of a node. It loads the choice model
+# a finished run saved (Meep²'s MeepChooser), answers each question of a split
+# of a dataset, and counts the right answers by group. With n GPUs, n processes
+# answer, each on its own GPU: process k the rows k, k + n, k + 2n, ..., so each
+# one's share holds every group. Each process adds each answer to its own
+# part-<k>/answers.jsonl as soon as it is found, and goes on from it if the job
+# starts again; every minute the log shows the rows answered and the share right
+# so far, from those files. At the end the answers are put back in the rows'
+# order in scores/<number>/answers.jsonl, and the counts go to the run's files in
+# MLflow, forge/scores-<number>.json, where Forge reads them.
 # PARAMETERS, the scoring as app/services/runs.py builds it, is set before it
 # from FORGE_PARAMETERS. Each "# %%" line starts a part of it.
 
 # %% Scoring
 import json
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -22,48 +29,117 @@ import thinkube_models as tkm
 
 P = PARAMETERS
 S = P["set"]
+GPUS = int(P["gpus"])
 RUN_DIR = Path.home() / "thinkube" / "models" / "forge" / P["run_id"]
 MODEL = RUN_DIR / "output"
 OUT = RUN_DIR / "scores" / str(P["number"])
 OUT.mkdir(parents=True, exist_ok=True)
 MLFLOW_MOUNT = Path.home() / "thinkube" / "mlflow"
 print(f"Forge run {P['run_id']} ({P['name']}), scoring {P['number']}: split {S['split']} of {S['name']} "
-      f"v{S['version']} ({S['rows']} rows)")
+      f"v{S['version']} ({S['rows']} rows), {GPUS} GPU(s)")
 
-# %% The questions, by the dataset's mapping
+# %% The questions, by the dataset's mapping, shared out among the GPUs
 source = MLFLOW_MOUNT / S["path"]
 if not source.exists():
     raise FileNotFoundError(f"split {S['split']} of {S['name']} is not at {source}")
 cols = S["mapping"]["columns"]
-QUESTIONS = OUT / "questions.jsonl"
-with QUESTIONS.open("w") as f:
-    for batch in pq.ParquetFile(source).iter_batches(batch_size=10_000):
-        for row in batch.to_pylist():
-            item = {"prompt": row[cols["prompt"]], "candidates": list(row[cols["candidates"]]),
-                    "right": [bool(x) for x in row[cols["right"]]]}
-            if cols.get("none"):
-                item["none"] = int(row[cols["none"]])
-            if S["group_column"]:
-                item["group"] = str(row[S["group_column"]])
-            f.write(json.dumps(item, default=str) + "\n")
-print(f"{S['rows']} questions in {QUESTIONS}")
+PARTS = [OUT / f"part-{k}" for k in range(GPUS)]
+for part in PARTS:
+    part.mkdir(exist_ok=True)
+files = [(part / "questions.jsonl").open("w") for part in PARTS]
+rows = 0
+for batch in pq.ParquetFile(source).iter_batches(batch_size=10_000):
+    for row in batch.to_pylist():
+        item = {"prompt": row[cols["prompt"]], "candidates": list(row[cols["candidates"]]),
+                "right": [bool(x) for x in row[cols["right"]]]}
+        if cols.get("none"):
+            item["none"] = int(row[cols["none"]])
+        if S["group_column"]:
+            item["group"] = str(row[S["group_column"]])
+        files[rows % GPUS].write(json.dumps(item, default=str) + "\n")
+        rows += 1
+for f in files:
+    f.close()
+if rows != S["rows"]:
+    raise ValueError(f"split {S['split']} of {S['name']} has {rows} rows, not the {S['rows']} Datasets counts")
+print(f"{rows} questions, {', '.join(str(len(range(k, rows, GPUS))) for k in range(GPUS))} per GPU")
 
-# %% Answer and count
+# %% Answer and count: one process on each GPU
+from meepsquared.chooser import progress_text  # noqa: E402
+
+# Each process sees only its own GPU, loads the model on it, and scores its part into the part's folder
+WORKER = """
+import sys
 import meepsquared as m2
-from meepsquared.chooser import progress_text
+model, base, questions, out = sys.argv[1:5]
+m2.MeepChooser.from_pretrained(model, model=base).score(questions, out)
+"""
+base_path = str(tkm.mirrored_model_path(P["base_model"]))
+# The pod holds only the job's GPUs (the Scheduler's NVIDIA_VISIBLE_DEVICES), numbered from 0 inside it
+import torch  # noqa: E402
 
-chooser = m2.MeepChooser.from_pretrained(MODEL, model=tkm.mirrored_model_path(P["base_model"]))
+if torch.cuda.device_count() != GPUS:
+    raise RuntimeError(f"the job sees {torch.cuda.device_count()} GPUs, not the {GPUS} it asked for")
+workers = []
+for k, part in enumerate(PARTS):
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(k)}
+    workers.append(subprocess.Popen([sys.executable, "-u", "-c", WORKER, str(MODEL), base_path,
+                                     str(part / "questions.jsonl"), str(part)], env=env))
+
+
+def answered():
+    """Each part's answers so far, from its answers.jsonl; a line still being written is left out."""
+    found = []
+    for part in PARTS:
+        path = part / "answers.jsonl"
+        mine = []
+        if path.is_file():
+            for line in path.read_text().split("\n"):
+                try:
+                    mine.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        found.append(mine)
+    return found
+
+
+def counted(found):
+    counts = {}
+    for mine in found:
+        for a in mine:
+            c = counts.setdefault(a["group"], {"right": 0, "of": 0})
+            c["right"] += int(a["right"])
+            c["of"] += 1
+    return dict(sorted(counts.items()))
+
+
 began = time.time()
+while any(w.poll() is None for w in workers):
+    failed = [(k, w.returncode) for k, w in enumerate(workers) if w.returncode not in (None, 0)]
+    if failed:
+        for w in workers:
+            if w.poll() is None:
+                w.terminate()
+        raise RuntimeError(f"the process of GPU {failed[0][0]} ended with code {failed[0][1]}; the answers so far "
+                           f"stay in {OUT}/part-*/answers.jsonl, and a new start goes on from them")
+    time.sleep(60)
+    counts = counted(answered())
+    done = sum(c["of"] for c in counts.values())
+    print(f"{done} of {rows} answered, {time.time() - began:.0f} s; right so far: {progress_text(counts)}",
+          flush=True)
+failed = [(k, w.returncode) for k, w in enumerate(workers) if w.returncode != 0]
+if failed:
+    raise RuntimeError(f"the process of GPU {failed[0][0]} ended with code {failed[0][1]}; the answers so far "
+                       f"stay in {OUT}/part-*/answers.jsonl, and a new start goes on from them")
 
-
-def progress(done, counts):
-    # Each answer is in answers.jsonl as soon as it is found; every 100 rows, the share right so far
-    if done % 100 == 0 or done == S["rows"]:
-        print(f"{done} of {S['rows']} answered, {time.time() - began:.0f} s; right so far: "
-              f"{progress_text(counts)}", flush=True)
-
-
-scores = chooser.score(str(QUESTIONS), OUT, progress)
+# The answers back in the rows' order: row i is answer i // n of part i % n
+found = answered()
+if sum(len(mine) for mine in found) != rows:
+    raise RuntimeError(f"the parts hold {sum(len(mine) for mine in found)} answers, not {rows}")
+with (OUT / "answers.jsonl").open("w") as f:
+    for i in range(rows):
+        f.write(json.dumps(found[i % GPUS][i // GPUS]) + "\n")
+scores = counted(found)
 right = sum(s["right"] for s in scores.values())
 total = sum(s["of"] for s in scores.values())
 for group, s in scores.items():
