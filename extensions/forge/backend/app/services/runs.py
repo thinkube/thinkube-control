@@ -647,7 +647,7 @@ def score_request(run: Run, base: Dict[str, Any], scored: Dict[str, Any], number
     and counts the right answers by group: one GPU of the node, and the memory of a plan job, which loads the base
     model as this job does."""
     return {
-        "name": f"Forge {run.name}: scoring {number} on {scored['name']}",
+        "name": f"Forge {run.name}: scoring {number}",
         "priority": run.priority,
         "notebook": notebook(MEEPSQUARED_KERNEL, SCORE_SCRIPT),
         "parameters": {
