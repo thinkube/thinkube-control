@@ -60,7 +60,8 @@ def test_an_unreadable_file_names_itself(tmp_path):
 def test_duckdb_is_bounded_and_spills_to_disk():
     with tables._connect() as db:
         limit, spill = db.sql("SELECT current_setting('memory_limit'), current_setting('temp_directory')").fetchone()
-    assert limit == "183.1 MiB"
+    # MEMORY_LIMIT, 448 MB, as DuckDB states it
+    assert limit == "427.2 MiB"
     assert spill == str(tables.SPILL)
 
 
