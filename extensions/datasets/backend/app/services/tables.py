@@ -47,8 +47,10 @@ REAL_ORIGIN = ("struct_pack(kind := 'real', method := NULL::VARCHAR, model := NU
 
 
 # DuckDB's own limit is 80% of the container's memory, which leaves too little for the process that
-# runs it: the backend's 512 MiB, or an import job's. Past this limit a query writes to SPILL on disk.
-MEMORY_LIMIT = "192MB"
+# runs it: the backend's 1 GiB (thinkube.yaml, size large), or an import job's 2 GiB. Past this limit a
+# query writes to SPILL on disk; a write keeping the rows' order holds several row groups, which rows of
+# 16 KiB make larger than 192 MB.
+MEMORY_LIMIT = "448MB"
 SPILL = Path(tempfile.gettempdir()) / "duckdb-spill"
 # A reader and a writer each hold a whole row group in memory, and a row group is counted in rows, not
 # bytes. Rows of 16 KiB (a prompt with 64 candidates) make 2,000 rows a group DuckDB cannot allocate

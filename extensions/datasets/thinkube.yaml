@@ -34,7 +34,9 @@ spec:
     - name: backend
       build: ./backend
       port: 8000
-      size: medium
+      # 1 GiB: DuckDB converts an upload in this pod, and rows of 16 KiB (a prompt with 64 candidates) need
+      # more than the 192 MB a 512 MiB pod could give it (backend/app/services/tables.py, MEMORY_LIMIT)
+      size: large
       health: /health
       test:
         enabled: true
