@@ -45,6 +45,7 @@ def test_every_cell_of_the_notebook_is_python():
         "# %% Revise: the plan from an earlier plan's measurements, or Meep²'s reason they do not hold",
         "# %% Plan: what Meep² will do on this node, and why",
         "# %% Train: Meep² in its own process, its status sent to Forge while it runs",
+        "# %% Register a choice part for the LLM Gateway",
         "# %% Register: merge the adapter and publish the model for the LLM Gateway"]
     for cell in cells:
         compile(cell["source"], "cell", "exec")
