@@ -12,6 +12,21 @@ The same files exist in two places:
   the deployed copy. A deploy writes it. Never edit it and never commit to it:
   the next deploy replaces what was pushed there.
 
+## Purpose
+
+Images keeps the container images of the platform in Harbor: mirrored images,
+custom images built from a Dockerfile, base images and notebook images.
+
+Not its job, and where that work belongs:
+
+- Deploying an app or a component: Thinkube Control's templates and deploys.
+
+Before adding a feature here, name the line of this purpose it serves. If none
+does, the work belongs to the part of the platform whose purpose it is: stop
+and say which. A capability that part lacks is added to that part, never to
+this one because it is closer at hand. The README says in detail what this
+extension does.
+
 ## Change the extension
 
 1. Edit the files in `extensions/<name>` of the thinkube-control repository.

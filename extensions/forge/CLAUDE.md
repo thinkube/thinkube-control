@@ -12,6 +12,27 @@ The same files exist in two places:
   the deployed copy. A deploy writes it. Never edit it and never commit to it:
   the next deploy replaces what was pushed there.
 
+## Purpose
+
+Forge trains models: it fine-tunes a mirrored model on a dataset of Datasets
+with Meep², on a GPU node, and registers the result so that the LLM Gateway
+serves it.
+
+Not its job, and where that work belongs:
+
+- Running a trained model over data, testing it or measuring it: Mill, asking
+  the model through the LLM Gateway, with the scoring service measuring the
+  answers.
+- Serving a model: the LLM Gateway (control-llm).
+- Preparing or transforming training data: Mill; the result is uploaded to
+  Datasets.
+
+Before adding a feature here, name the line of this purpose it serves. If none
+does, the work belongs to the part of the platform whose purpose it is: stop
+and say which. A capability that part lacks is added to that part, never to
+this one because it is closer at hand. The README says in detail what this
+extension does.
+
 ## Change the extension
 
 1. Edit the files in `extensions/<name>` of the thinkube-control repository.

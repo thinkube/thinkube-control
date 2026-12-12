@@ -12,6 +12,23 @@ The same files exist in two places:
   the deployed copy. A deploy writes it. Never edit it and never commit to it:
   the next deploy replaces what was pushed there.
 
+## Purpose
+
+Models keeps the catalogue: the models the platform knows, their mirrors into
+MLflow, and the registration of fine-tunes and trained parts so that the LLM
+Gateway can serve them.
+
+Not its job, and where that work belongs:
+
+- Serving or loading a model: the LLM Gateway (control-llm).
+- Training: Forge.
+
+Before adding a feature here, name the line of this purpose it serves. If none
+does, the work belongs to the part of the platform whose purpose it is: stop
+and say which. A capability that part lacks is added to that part, never to
+this one because it is closer at hand. The README says in detail what this
+extension does.
+
 ## Change the extension
 
 1. Edit the files in `extensions/<name>` of the thinkube-control repository.

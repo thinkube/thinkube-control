@@ -12,6 +12,23 @@ The same files exist in two places:
   the deployed copy. A deploy writes it. Never edit it and never commit to it:
   the next deploy replaces what was pushed there.
 
+## Purpose
+
+The Scheduler decides whose turn it is on a node and on which GPU, and runs
+the work in a pod: Mill's data transformations, Forge's trainings, and the LLM
+Gateway's GPUs for a model.
+
+Not its job, and where that work belongs:
+
+- Work of its own kind: the work it runs comes from Mill, Forge and the LLM
+  Gateway, each for its own purpose.
+
+Before adding a feature here, name the line of this purpose it serves. If none
+does, the work belongs to the part of the platform whose purpose it is: stop
+and say which. A capability that part lacks is added to that part, never to
+this one because it is closer at hand. The README says in detail what this
+extension does.
+
 ## Change the extension
 
 1. Edit the files in `extensions/<name>` of the thinkube-control repository.

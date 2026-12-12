@@ -12,6 +12,25 @@ The same files exist in two places:
   the deployed copy. A deploy writes it. Never edit it and never commit to it:
   the next deploy replaces what was pushed there.
 
+## Purpose
+
+Mill runs data transformations: calling a model over items, cleaning a
+dataset, scoring results. A task reaches a model through the LLM Gateway and
+measures results through the scoring service.
+
+Not its job, and where that work belongs:
+
+- Loading a model inside a task: a model is served by the LLM Gateway, and a
+  task calls it there.
+- Training: Forge.
+- Keeping training data: Datasets.
+
+Before adding a feature here, name the line of this purpose it serves. If none
+does, the work belongs to the part of the platform whose purpose it is: stop
+and say which. A capability that part lacks is added to that part, never to
+this one because it is closer at hand. The README says in detail what this
+extension does.
+
 ## Change the extension
 
 1. Edit the files in `extensions/<name>` of the thinkube-control repository.
