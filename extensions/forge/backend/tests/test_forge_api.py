@@ -672,6 +672,39 @@ def test_a_tagging_run_needs_an_encoder_and_registers_no_language_model(words):
     assert r.status_code == 422 and "tagging run's method" in r.json()["detail"]
 
 
+CHOICE = {
+    "id": "d1", "name": "jev-key", "format": "choice",
+    "mapping": {"kind": "choice", "columns": {"prompt": "prompt", "candidates": "candidates", "right": "right"}},
+    "splits": [{"name": "train", "rows": 201, "bytes": 1, "path": "artifacts/3/k/artifacts/data/train.parquet"}],
+}
+
+
+@pytest.fixture
+def choices(api, monkeypatch):
+    async def training(token, dataset_id, version):
+        return {**CHOICE, "version": version or 1}
+
+    monkeypatch.setattr(datasets, "training", training)
+    return api
+
+
+def test_a_choice_run_registers_a_part_and_exports_no_merged_model(choices):
+    r = choices.post("/api/v1/runs", json={**RUN, "method": "qlora", "register": True})
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert run["job_spec"]["task"] == "choice" and run["model_id"] == "forge/greeter"
+    put(choices, run["id"], status="completed")
+    r = choices.post(f"/api/v1/runs/{run['id']}/export", json={"node": "tkamd2"})
+    assert r.status_code == 409 and "registered a choice part" in r.json()["detail"]
+
+
+def test_a_choice_run_of_a_method_the_heads_backend_does_not_serve_registers_nothing(choices):
+    r = choices.post("/api/v1/runs", json={**RUN, "name": "Greeter fp8", "method": "fp8", "register": True})
+    assert r.status_code == 422 and "registers no part" in r.json()["detail"]
+    r = choices.post("/api/v1/runs", json={**RUN, "name": "Greeter fp8", "method": "fp8", "register": False})
+    assert r.status_code == 200, r.text
+
+
 def test_an_encoder_does_not_train_a_language_model(api):
     r = api.post("/api/v1/runs", json={**RUN, "base_model": "FacebookAI/xlm-roberta-large"})
     assert r.status_code == 422 and "BF16 text model" in r.json()["detail"]

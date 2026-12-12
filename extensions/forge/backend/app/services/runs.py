@@ -167,6 +167,51 @@ def catalog_entry(model: str, run: Run, base: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def part_entry(model: str, run: Run, base: Dict[str, Any]) -> Dict[str, Any]:
+    """The catalogue entry of a choice run's part: its adapter and choice head on the base, which the heads backend
+    holds once for all the parts on it. params_b is the part's own parameters; the registration step sets it from
+    the saved files."""
+    return {
+        "id": model,
+        "name": run.name,
+        "params_b": None,
+        "active_params_b": None,
+        "quantization": "FP32",
+        "context_length": base["context_length"],
+        "description": f"A choice head and a {run.method.upper()} adapter on {base['name']}, trained with Thinkube "
+                       f"Forge, run {run.id}.",
+        "server_type": ["heads"],
+        "task": "heads",
+        "base_model": run.base_model,
+        "reasoning_format": None,
+        "tool_use": False,
+        "stop_tokens": [],
+        "license": base.get("license"),
+        "gated": False,
+        "serving_name": model,
+        "is_finetuned": True,
+    }
+
+
+# The base's weights the heads backend holds for a choice part, by the method it trained with (meepserve.choice)
+PART_WEIGHTS = {"qlora": "nf4", "lora": "bf16"}
+
+
+def part_contract(run: Run) -> Dict[str, Any]:
+    """The contract a choice part's files carry (meepserve.json): its kind, format, base, and the base's weights."""
+    if run.method not in PART_WEIGHTS:
+        raise ValueError(f"a choice run of method {run.method} has no part the heads backend serves; it serves "
+                         f"methods {sorted(PART_WEIGHTS)}")
+    return {"kind": "choice", "format": 1, "base": run.base_model, "weights": PART_WEIGHTS[run.method]}
+
+
+def registration(run: Run, base: Dict[str, Any]) -> Dict[str, Any]:
+    """What a training job registers: a choice run's part (its entry and contract), any other run's merged model."""
+    if (run.job or {}).get("task") == "choice":
+        return {"catalog_entry": part_entry(run.model_id, run, base), "contract": part_contract(run)}
+    return {"catalog_entry": catalog_entry(run.model_id, run, base), "contract": None}
+
+
 def evaluation_set(training: Dict[str, Any], columns: List[str], split: str,
                    group_column: Optional[str]) -> Dict[str, Any]:
     """A choice run's evaluation set apart from its dataset (`training`, as Datasets' /training gives a version, and
@@ -507,7 +552,8 @@ def job_request(run: Run, base: Optional[Dict[str, Any]], mode: str, choices: Di
         "mlflow_run_id": run.mlflow_run_id,
         "stop_file": runfiles.mount_path(run.mlflow_experiment_id, run.mlflow_run_id, runfiles.STOP),
         "register": run.register and mode == "train",
-        "catalog_entry": catalog_entry(run.model_id, run, base) if run.register and mode == "train" else None,
+        **(registration(run, base) if run.register and mode == "train"
+           else {"catalog_entry": None, "contract": None}),
     }
     if mode == "revise":
         parameters["earlier_plan"] = run.reuse["plan"]

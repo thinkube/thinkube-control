@@ -195,6 +195,28 @@ def test_a_training_job_carries_its_job_its_files_and_its_catalogue_entry():
     assert request["cell_timeout_seconds"] == runs.TRAIN_CELL_SECONDS
 
 
+def test_a_choice_run_registers_its_part_for_the_heads_backend():
+    run = a_run(job=runs.meepsquared_job("qlora", 1000, None, {}, task="choice"))
+    run.plan = {"decisions": [], "memory_request_bytes": 38 * 2**30}
+    p = runs.job_request(run, BASE, "train", CHOICES)["parameters"]
+    entry = p["catalog_entry"]
+    assert entry["id"] == entry["serving_name"] == "forge/catalan-support"
+    assert (entry["server_type"], entry["task"], entry["quantization"]) == (["heads"], "heads", "FP32")
+    assert (entry["base_model"], entry["is_finetuned"]) == (BASE["id"], True)
+    assert p["contract"] == {"kind": "choice", "format": 1, "base": BASE["id"], "weights": "nf4"}
+    run.method = "lora"
+    assert runs.job_request(run, BASE, "train", CHOICES)["parameters"]["contract"]["weights"] == "bf16"
+    run.method = "fp8"
+    with pytest.raises(ValueError, match="no part the heads backend serves"):
+        runs.job_request(run, BASE, "train", CHOICES)
+
+
+def test_an_sft_run_registers_its_merged_model_with_no_contract():
+    run = a_run()
+    run.plan = {"decisions": [], "memory_request_bytes": 38 * 2**30}
+    assert runs.job_request(run, BASE, "train", CHOICES)["parameters"]["contract"] is None
+
+
 def test_a_run_that_does_not_register_has_no_catalogue_entry():
     run = a_run(register=False)
     run.memory_gb = 32

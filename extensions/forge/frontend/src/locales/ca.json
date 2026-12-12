@@ -178,6 +178,7 @@
     "nodeLoaded": "Carregats aquí ara: {{models}}. L'entrenament comparteix la GPU amb ells.",
     "register": "Registrar el model",
     "registerHelp": "Fusionar el resultat en un model complet que el LLM Gateway pugui servir.",
+    "registerHelpChoice": "Registrar l'adaptador i el cap d'elecció com una part que el LLM Gateway serveix sobre el model base.",
     "settings": "Ajustos de l'entrenament",
     "settingsHelp": "Quant entrenar i què pot fer servir el treball al node.",
     "memory": "Memòria (GB)",

@@ -254,7 +254,7 @@ export default function NewRunPage() {
     if (nextTask !== task) {
       setBaseModel('');
       setMethod(nextTask === 'tagging' ? 'bottleneck' : 'lora');
-      setRegister(nextTask === 'sft');
+      setRegister(nextTask !== 'tagging');
       if (nextTask === 'tagging') setMilestonesOn(false);
     }
     setDatasetId(id);
@@ -571,7 +571,7 @@ export default function NewRunPage() {
               <TkSwitch checked={register} onCheckedChange={setRegister} />
               <span>
                 <span className="font-medium">{t('newRun.register')}</span>
-                <span className="block text-muted-foreground">{t('newRun.registerHelp')}</span>
+                <span className="block text-muted-foreground">{t(task === 'choice' ? 'newRun.registerHelpChoice' : 'newRun.registerHelp')}</span>
               </span>
             </label>
             )}

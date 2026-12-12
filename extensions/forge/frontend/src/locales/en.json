@@ -178,6 +178,7 @@
     "nodeLoaded": "Loaded here now: {{models}}. Training shares the GPU with them.",
     "register": "Register the model",
     "registerHelp": "Merge the result into a full model that the LLM Gateway can serve.",
+    "registerHelpChoice": "Register the adapter and the choice head as a part that the LLM Gateway serves on the base model.",
     "settings": "Training settings",
     "settingsHelp": "How long to train, and what the job may use on the node.",
     "memory": "Memory (GB)",

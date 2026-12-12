@@ -429,11 +429,43 @@ if MODE == "train":
     FINAL = status["state"]
     print(f"Meep² exited with {code}: {FINAL}, step {status.get('step')} of {status.get('total_steps')}")
 
+# %% Register a choice part for the LLM Gateway
+# A choice run's saved folder (the adapter, the choice head, choice.json and
+# the tokenizer) and its contract meepserve.json are sent to Thinkube
+# Control's parts; it writes them to MLflow and the catalogue entry, and the
+# gateway serves the part with the heads backend, on the base it names.
+if MODE == "train" and FINAL == "completed" and P["register"] and P["contract"] is not None:
+    import math
+
+    from safetensors import safe_open
+
+    # The part's own parameters: its adapter's and its head's
+    entry = dict(P["catalog_entry"])
+    count = 0
+    for path in (OUT / "adapter_model.safetensors", OUT / "head.safetensors"):
+        with safe_open(str(path), framework="pt") as f:
+            count += sum(math.prod(f.get_slice(key).get_shape()) for key in f.keys())
+    entry["params_b"] = round(count / 1e9, 4)
+    names = sorted(f.name for f in OUT.iterdir() if f.is_file() and not f.name.startswith("."))
+    files = [("files", (name, (OUT / name).read_bytes())) for name in names]
+    files.append(("files", ("meepserve.json", json.dumps(P["contract"]).encode())))
+    print(f"Registering the part {entry['id']}: {entry['params_b']}B parameters of its own, files {names}")
+    published = requests.post(
+        f"https://control.{os.environ['DOMAIN_NAME']}/api/v1/x/control-models/api/models/parts",
+        data={"catalog_entry": json.dumps(entry)},
+        files=files,
+        headers={"Authorization": f"Bearer {os.environ['THINKUBE_API_TOKEN']}"},
+        timeout=600,
+    )
+    if published.status_code >= 400:
+        raise RuntimeError(f"Thinkube Control did not register {entry['id']}: {published.status_code} {published.text}")
+    print(f"Registered {entry['id']}: {published.json()}")
+
 # %% Register: merge the adapter and publish the model for the LLM Gateway
 # The merged 16-bit checkpoint becomes a model version in MLflow; Thinkube
 # Control then writes the catalogue entry and records the weights, so the
 # gateway lists the model.
-if MODE == "train" and FINAL == "completed" and P["register"]:
+if MODE == "train" and FINAL == "completed" and P["register"] and P["contract"] is None:
     import gc
 
     import requests

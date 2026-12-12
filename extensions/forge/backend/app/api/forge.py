@@ -299,13 +299,13 @@ async def create_run(new: NewRun, user: User = Depends(get_current_user), token:
         raise _datasets_failed(e)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    # A choice dataset trains Meep²'s task choice: a model that scores candidates, which the LLM Gateway cannot serve.
-    # A dataset of words trains Meep²'s task tagging: a tagger and a parser, which the heads backend serves
+    # A choice dataset trains Meep²'s task choice: an adapter and a choice head, registered as a part that the LLM
+    # Gateway serves with the heads backend. A dataset of words trains Meep²'s task tagging: a tagger and a parser
     task = runs.task_of(dataset["format"])
-    if task == "choice" and new.register_model:
-        raise HTTPException(status_code=422, detail=f"{dataset['name']} is a choice dataset: its model scores "
-                                                    "candidates and is not registered for the LLM Gateway; set "
-                                                    "register to false")
+    if task == "choice" and new.register_model and new.method not in runs.PART_WEIGHTS:
+        raise HTTPException(status_code=422, detail=f"a choice run of method {new.method} registers no part: the heads "
+                                                    f"backend serves the methods {sorted(runs.PART_WEIGHTS)}; set "
+                                                    "register to false or train with one of them")
     if task == "tagging" and new.register_model:
         raise HTTPException(status_code=422, detail=f"{dataset['name']} is a dataset of words: its tagger is not "
                                                     "registered as a language model for the LLM Gateway; set "
@@ -1011,6 +1011,9 @@ async def export_run(run_id: str, request: ExportRequest, user: User = Depends(g
     run = _run(db, run_id)
     if not (run.register and run.status == "completed"):
         raise HTTPException(status_code=409, detail=f"run {run.name} has no registered model to export")
+    if (run.job or {}).get("task") == "choice":
+        raise HTTPException(status_code=409, detail=f"run {run.name} registered a choice part, which the heads "
+                                                    "backend serves; it has no merged model to export")
     await _refresh_export(db, run, token)
     if run.export and run.export["status"] not in runs.UNSUCCESSFUL_JOB:
         raise HTTPException(status_code=409, detail=f"run {run.name} is exported already, or its export is running")
@@ -1077,6 +1080,9 @@ async def export_nvfp4(run_id: str, request: Nvfp4Request, user: User = Depends(
     run = _run(db, run_id)
     if not (run.register and run.status == "completed"):
         raise HTTPException(status_code=409, detail=f"run {run.name} has no registered model to export")
+    if (run.job or {}).get("task") == "choice":
+        raise HTTPException(status_code=409, detail=f"run {run.name} registered a choice part, which the heads "
+                                                    "backend serves; it has no merged model to export")
     await _refresh_export(db, run, token)
     if run.nvfp4 and run.nvfp4["status"] not in runs.UNSUCCESSFUL_JOB:
         raise HTTPException(status_code=409, detail=f"run {run.name} is exported to NVFP4 already, or its export is running")

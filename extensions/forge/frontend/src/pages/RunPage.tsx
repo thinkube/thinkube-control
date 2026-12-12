@@ -448,7 +448,7 @@ export default function RunPage() {
         </TkCard>
       )}
 
-      {hasModel && <ExportCard run={run} nodes={nodes} onChange={setRun} />}
+      {hasModel && run.job_spec?.task !== 'choice' && <ExportCard run={run} nodes={nodes} onChange={setRun} />}
       {hasModel && <Nvfp4Card run={run} nodes={nodes} onChange={setRun} />}
 
       {hasModel && run.model_id && (
