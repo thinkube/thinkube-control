@@ -364,6 +364,29 @@ def test_the_first_model_of_a_pod_asks_for_its_hold_and_the_next_ones_for_more_m
     assert len(holds.asked) == 1 and len(holds.resized) == 1
 
 
+def test_a_heads_pod_on_two_gpus_holds_a_copy_of_its_models_on_each(shared, holds, monkeypatch):
+    import app.services.llm_gpu_tracker as trk
+
+    manager = LLMLifecycleManager()
+    monkeypatch.setattr(trk.llm_gpu_tracker, "memory_type", lambda node: "discrete")
+    monkeypatch.setattr(trk.llm_gpu_tracker, "get_node", lambda node: SimpleNamespace(gpu_count=2), raising=False)
+    # No pod runs: the load's gpus, 1 when not given, at most the node's
+    assert asyncio.run(manager._shared_copies("heads", "tkamd2", 2)) == 2
+    assert asyncio.run(manager._shared_copies("heads", "tkamd2", None)) == 1
+    with pytest.raises(ValueError, match="gpus is 1 to 2 on tkamd2"):
+        asyncio.run(manager._shared_copies("heads", "tkamd2", 3))
+    # Its hold: two GPUs, each with the whole model, a copy on each
+    holds.gpu_ids = ["GPU-0", "GPU-1"]
+    asyncio.run(manager._shared_pod_gpus("heads", "tkamd2", 2, 2 * 9.9))
+    assert (holds.asked[-1]["gpus"], holds.asked[-1]["gpu_memory_gb"]) == (2, 9.9)
+    # A pod that runs on its hold keeps its GPUs; a load asking for others is refused
+    shared.pod = (True, "hold-1")
+    holds.gpus = 2
+    assert asyncio.run(manager._shared_copies("heads", "tkamd2", None)) == 2
+    with pytest.raises(ValueError, match="runs on 2 GPU\\(s\\); unload its models"):
+        asyncio.run(manager._shared_copies("heads", "tkamd2", 1))
+
+
 def test_a_pod_of_several_models_gives_its_gpu_up_with_its_models(shared, holds, llm_backend_types_installed,
                                                                  monkeypatch):
     from app.services.llm_backend_types import BackendType, llm_backend_types

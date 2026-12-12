@@ -89,7 +89,10 @@ async def load_model(model_id: str, request: ModelLoadRequest = ModelLoadRequest
     8192 that the model allows and the node has memory for. gpus, for a backend whose pod serves one model
     (vLLM, TensorRT-LLM): the GPUs of the node the pod takes, such as 1 to try a model on one card of a node
     with two; on a node of discrete GPUs the memory estimate then does not refuse the load, and the engine
-    fails by itself if the model does not fit (the state turns "deployable" with last_error).
+    fails by itself if the model does not fit (the state turns "deployable" with last_error). gpus, for the
+    heads backend, whose pod serves several models: the GPUs the node's pod takes when this load starts it,
+    each holding a copy of every model loaded on the pod, so that requests are answered on all of them at
+    once (1 when not given); a pod that runs already keeps its GPUs, and a load asking for others is refused.
 
     A node whose taints the backend's pods do not tolerate refuses the load at once.
 

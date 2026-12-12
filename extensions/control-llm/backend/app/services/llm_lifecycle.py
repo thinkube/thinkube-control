@@ -223,14 +223,14 @@ class LLMLifecycleManager:
             max_context_length = await self._default_context(entry, node)
 
         driver = backend_type.driver
-        if gpus is not None and driver in (DRIVER_SHARED_POD, DRIVER_OLLAMA):
+        if gpus is not None and driver == DRIVER_OLLAMA:
             return ModelLoadResponse(
                 model_id=model_id, state=entry.state,
-                message=(f"gpus places a model whose pod serves it alone; {backend_type.display_name} serves "
-                         "many models in one server"),
+                message=(f"gpus places a model whose pod serves it alone, or the GPUs of a pod that holds a copy "
+                         f"of its models on each; {backend_type.display_name} serves many models in one server"),
             )
         if driver == DRIVER_SHARED_POD:
-            return await self._load_shared(model_id, resolved_backend, node)
+            return await self._load_shared(model_id, resolved_backend, node, gpus)
         if driver == DRIVER_OLLAMA:
             return await self._load_ollama(model_id, resolved_backend, keep_alive, node, max_context_length=max_context_length)
         return await self._load_performance(model_id, backend=resolved_backend, node=node, max_context_length=max_context_length, num_speculative_tokens=num_speculative_tokens, gpus=gpus)
@@ -597,7 +597,33 @@ class LLMLifecycleManager:
                                    *self._hold_memory(node, gpu_count, estimated))
         return {"gpu_ids": await gpu_holds.granted(hold["id"]), "hold_id": hold["id"]}
 
-    async def _load_shared(self, model_id: str, backend_type: str, node: str) -> ModelLoadResponse:
+    async def _shared_copies(self, backend_type: str, node: str, gpus: Optional[int]) -> int:
+        """The GPUs of the node's pod that serves several models, whose server holds a copy of each model on each
+        of them: the GPUs of its hold when it runs on one, else `gpus`, else 1. ValueError when `gpus` asks for
+        other GPUs than the pod runs on (its models are unloaded first, and it is made again), or for more GPUs
+        than the node has."""
+        from app.services import gpu_holds
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        runs, hold_id = await asyncio.to_thread(llm_pod_manager.shared_pod, backend_type, node)
+        if runs:
+            held = (await gpu_holds.get(hold_id))["gpus"] if hold_id is not None else 1
+            if gpus is not None and gpus != held:
+                raise ValueError(f"the {backend_type} pod on {node} runs on {held} GPU(s); unload its models for it "
+                                 f"to be made again on {gpus}")
+            return held
+        wanted = 1 if gpus is None else gpus
+        found = llm_gpu_tracker.get_node(node)
+        if found is None:
+            raise ValueError(f"'{node}' is not a known GPU node")
+        has = found.gpu_count
+        if wanted < 1 or wanted > has:
+            raise ValueError(f"gpus is 1 to {has} on {node}, the GPUs it has, not {wanted}")
+        return wanted
+
+    async def _load_shared(self, model_id: str, backend_type: str, node: str,
+                           gpus: Optional[int] = None) -> ModelLoadResponse:
         from app.services.llm_gpu_tracker import llm_gpu_tracker
         from app.services.llm_model_registry import llm_model_registry
         from app.services.llm_pod_manager import llm_pod_manager
@@ -607,19 +633,25 @@ class LLMLifecycleManager:
             estimated = self._shared_memory(entry, node)
         except ValueError as e:
             return ModelLoadResponse(model_id=model_id, state=entry.state, message=str(e))
-        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node)
-        if not can_load:
-            return ModelLoadResponse(model_id=model_id, state=entry.state,
-                                     message=f"Insufficient GPU resources on {node}: {reason}")
         backend_id = f"{backend_type}-{node}"
-        # A pod that serves no model (left by a load that failed) is made again: it takes the backend's image and
-        # the memory limit of this load
+        # A pod that serves no model (left by a load that failed) is made again: it takes the backend's image, the
+        # GPUs and the memory limit of this load
         if not any(a.backend_id == backend_id for a in llm_gpu_tracker._allocations.get(node, [])):
             runs, _ = await asyncio.to_thread(llm_pod_manager.shared_pod, backend_type, node)
             if runs and not await llm_pod_manager.delete_pod(backend_type, node, None):
                 return ModelLoadResponse(model_id=model_id, state=entry.state,
                                          message=f"The {backend_type} pod on {node} serves no model and could not "
                                                  "be deleted to be made again; see control-llm's log")
+        # The pod's server holds a copy of the model on each of its GPUs, so the model takes its memory once on each
+        try:
+            copies = await self._shared_copies(backend_type, node, gpus)
+        except ValueError as e:
+            return ModelLoadResponse(model_id=model_id, state=entry.state, message=str(e))
+        estimated = round(estimated * copies, 2)
+        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node, slots_needed=copies)
+        if not can_load:
+            return ModelLoadResponse(model_id=model_id, state=entry.state,
+                                     message=f"Insufficient GPU resources on {node}: {reason}")
         # On a node whose GPU memory is the system's, the pod's memory limit holds the model, as a vLLM pod's does
         mem_limit = None
         if llm_gpu_tracker.memory_type(node) == "uma":
@@ -634,12 +666,12 @@ class LLMLifecycleManager:
         from app.services import gpu_holds
 
         try:
-            pod_gpus = await self._shared_pod_gpus(backend_type, node, 1, estimated)
+            pod_gpus = await self._shared_pod_gpus(backend_type, node, copies, estimated)
         except gpu_holds.HoldError as e:
             return ModelLoadResponse(model_id=model_id, state=entry.state, message=str(e))
         # The pod's Deployment exists before the model is marked loading: the reconcile takes a loading model
         # whose Deployment is absent for a failed load
-        created, _ = await llm_pod_manager.ensure_pod(backend_type, node, gpu_count=1, wait_ready=False,
+        created, _ = await llm_pod_manager.ensure_pod(backend_type, node, gpu_count=copies, wait_ready=False,
                                                       mem_limit_gb=mem_limit, **pod_gpus)
         if not created:
             if pod_gpus:
@@ -647,14 +679,15 @@ class LLMLifecycleManager:
             return ModelLoadResponse(model_id=model_id, state=entry.state,
                                      message=f"The {backend_type} pod on {node} could not be created")
         llm_model_registry.update_model_state(model_id, ModelState.loading, backend_id)
-        asyncio.create_task(self._load_shared_background(model_id, backend_type, node, backend_id, estimated))
+        asyncio.create_task(self._load_shared_background(model_id, backend_type, node, backend_id, estimated,
+                                                         copies))
         return ModelLoadResponse(
             model_id=model_id, state=ModelState.loading,
             message=f"Loading on the {backend_type} pod of {node}", backend_id=backend_id,
         )
 
     async def _load_shared_background(
-        self, model_id: str, backend_type: str, node: str, backend_id: str, estimated: float,
+        self, model_id: str, backend_type: str, node: str, backend_id: str, estimated: float, copies: int = 1,
     ):
         from app.services.llm_gpu_tracker import llm_gpu_tracker
         from app.services.llm_model_registry import llm_model_registry
@@ -663,7 +696,7 @@ class LLMLifecycleManager:
         event = asyncio.Event()
         self._loading_locks[model_id] = event
         try:
-            success, pod = await llm_pod_manager.ensure_pod(backend_type, node, gpu_count=1)
+            success, pod = await llm_pod_manager.ensure_pod(backend_type, node, gpu_count=copies)
             if not success or pod is None:
                 llm_model_registry.update_model_state(
                     model_id, ModelState.deployable, error=f"The {backend_type} pod on {node} did not start")
@@ -678,8 +711,8 @@ class LLMLifecycleManager:
                     error=f"The {backend_type} pod on {node} refused it: HTTP {resp.status_code}: {resp.text[:400]}")
                 return
             llm_model_registry.update_model_state(model_id, ModelState.available, backend_id)
-            llm_gpu_tracker.record_allocation(model_id, backend_id, estimated, node_name=node)
-            logger.info(f"Model '{model_id}' loaded on {backend_id} ({estimated} GiB)")
+            llm_gpu_tracker.record_allocation(model_id, backend_id, estimated, node_name=node, slots=copies)
+            logger.info(f"Model '{model_id}' loaded on {backend_id} ({estimated} GiB, {copies} copies)")
         except Exception as e:
             logger.error(f"Shared load of {model_id} on {node} failed: {e}")
             llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
@@ -711,7 +744,8 @@ class LLMLifecycleManager:
         mine = next((a for a in allocs if a.model_id == model_id), None)
         base_id = getattr(entry, "base_model", None)
         if mine is not None and base_id is not None:
-            base_share = mine.estimated_memory_gb - (self._weight_gb(entry) or 0.0)
+            # The allocation counts the model once on each of the pod's GPUs (its slots)
+            base_share = mine.estimated_memory_gb - (self._weight_gb(entry) or 0.0) * mine.slots
             heir = next((a for a in allocs if a.model_id != model_id and getattr(
                 llm_model_registry.get_model(a.model_id), "base_model", None) == base_id), None)
             if heir is not None and base_share > 0.05:
