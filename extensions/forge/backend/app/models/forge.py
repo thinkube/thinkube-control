@@ -115,9 +115,6 @@ class Run(Base):
     export = Column(JSON, nullable=True)
     # The NVFP4 export: {"model_id", "calibration_rows", "node", "job_id", "status", "error"}, or null
     nvfp4 = Column(JSON, nullable=True)
-    # A finished choice run scored on splits of datasets, oldest first: each {"number", "dataset_id", "name",
-    # "version", "split", "group_column", "rows", "node", "job_id", "status", "error", "scores"}; null before one
-    scorings = Column(JSON, nullable=True)
     model_id = Column(String(255), nullable=True)
     job_id = Column(String(36), nullable=True)
     status = Column(String(32), nullable=False)
@@ -169,7 +166,6 @@ class Run(Base):
             "cpu_cores": self.cpu_cores,
             "export": self.export,
             "nvfp4": self.nvfp4,
-            "scorings": self.scorings,
             "model_id": self.model_id,
             "job_id": self.job_id,
             "status": self.status,
