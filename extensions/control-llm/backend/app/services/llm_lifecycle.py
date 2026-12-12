@@ -648,7 +648,7 @@ class LLMLifecycleManager:
         except ValueError as e:
             return ModelLoadResponse(model_id=model_id, state=entry.state, message=str(e))
         estimated = round(estimated * copies, 2)
-        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node, slots_needed=copies)
+        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node)
         if not can_load:
             return ModelLoadResponse(model_id=model_id, state=entry.state,
                                      message=f"Insufficient GPU resources on {node}: {reason}")
