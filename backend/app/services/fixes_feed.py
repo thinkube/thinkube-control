@@ -19,6 +19,11 @@ playbook, so only code from thinkube/thinkube ever runs.
 A fix is applied when the version the component's discovery ConfigMap reports
 is at least the fix's version: the playbook writes the new VERSION there, so no
 other record of applied fixes is kept.
+
+The same check reads the newest version of every component: the VERSION file
+of each component folder on the platform's branch of thinkube/thinkube. A
+component whose installed version is lower has a newer version, whether or not
+the feed has a fix entry for it.
 """
 
 import asyncio
@@ -73,6 +78,10 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
 _COMPONENT = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PLAYBOOK = re.compile(r"^ansible/40_thinkube/(core|optional)/[A-Za-z0-9_./-]+\.ya?ml$")
+# A component's VERSION file. The component's name is its folder's, with "_"
+# written "-": the name its discovery ConfigMap carries in
+# thinkube.io/service-name (core/infrastructure/gpu_operator is gpu-operator).
+_VERSION_FILE = re.compile(r"^ansible/40_thinkube/(?:core|optional)/(?:[^/]+/)*([^/]+)/VERSION$")
 
 NEWS_FIELDS = ("id", "date", "title", "body")
 FIX_FIELDS = ("id", "date", "title", "body", "severity", "component", "kind", "fixed_in", "commit", "playbook")
@@ -211,6 +220,66 @@ def fetch_feed(
     return validate_feed(data), commit
 
 
+def component_name(version_path: str) -> Optional[str]:
+    """The component a path names, when it is a component's VERSION file."""
+    match = _VERSION_FILE.match(version_path)
+    return match.group(1).replace("_", "-") if match else None
+
+
+def fetch_latest_versions(
+    checkout: Path = THINKUBE_CHECKOUT,
+    remote_url: str = THINKUBE_PUBLIC_URL,
+) -> tuple:
+    """Fetch the platform's branch of thinkube/thinkube and return (versions, branch, commit).
+
+    versions maps each component to the VERSION on that branch and the file it
+    was read from. The files are read from the fetched commit; the checkout's
+    branch and working tree are not touched.
+    """
+    try:
+        branch = platform_ref()
+    except RuntimeError as e:
+        raise FeedError(str(e)) from e
+    if not (checkout / ".git").exists():
+        raise FeedError(f"The thinkube checkout {checkout} does not exist; it holds the playbooks of every component")
+    with _fetch_lock:
+        _feed_git("fetch", "--quiet", remote_url, f"refs/heads/{branch}", cwd=checkout)
+        commit = _feed_git("rev-parse", "FETCH_HEAD", cwd=checkout).strip()
+    paths = _feed_git("ls-tree", "-r", "--name-only", commit, "ansible/40_thinkube", cwd=checkout).splitlines()
+    versions: Dict[str, Dict[str, str]] = {}
+    for path in paths:
+        name = component_name(path)
+        if name is None:
+            continue
+        value = _feed_git("show", f"{commit}:{path}", cwd=checkout).strip()
+        if not _COMPONENT_VERSION.match(value):
+            raise FeedError(f"{path} at {commit[:12]} holds '{value}', expected MAJOR.MINOR.PATCH")
+        if name in versions:
+            raise FeedError(
+                f"Two VERSION files name the component {name} at {commit[:12]}: "
+                f"{versions[name]['path']} and {path}"
+            )
+        versions[name] = {"version": value, "path": path}
+    if not versions:
+        raise FeedError(f"No component VERSION file under ansible/40_thinkube at {remote_url} {branch} ({commit[:12]})")
+    return versions, branch, commit
+
+
+def newer_versions(latest: Dict[str, Dict[str, str]], installed: Dict[str, str]) -> List[Dict[str, str]]:
+    """Each installed component whose version on the platform's branch is higher, by name."""
+    updates = []
+    for name in sorted(installed):
+        entry = latest.get(name)
+        if entry and version_tuple(entry["version"]) > version_tuple(installed[name]):
+            updates.append({
+                "component": name,
+                "installed_version": installed[name],
+                "latest_version": entry["version"],
+                "path": entry["path"],
+            })
+    return updates
+
+
 def _feed_row(db: Session) -> FixFeed:
     row = db.query(FixFeed).filter(FixFeed.id == 1).first()
     if row is None:
@@ -228,21 +297,31 @@ def check_now(db: Session) -> FixFeed:
     row = _feed_row(db)
     now = datetime.now(timezone.utc)
     row.url = FEED_REPO_URL
+    row.last_checked = now
     try:
         feed, commit = fetch_feed(feed_path())
     except FeedError as e:
-        row.last_checked = now
         row.last_error = str(e)
-        db.commit()
         logger.warning(f"News and fixes check failed: {e}")
-        return row
-    row.last_checked = now
-    row.last_error = None
-    row.payload = feed
-    row.payload_fetched = now
-    row.feed_commit = commit
+    else:
+        row.last_error = None
+        row.payload = feed
+        row.payload_fetched = now
+        row.feed_commit = commit
+        logger.info(f"News and fixes check: {len(feed['news'])} news, {len(feed['fixes'])} fixes at {commit[:12]}")
+    try:
+        versions, branch, versions_commit = fetch_latest_versions()
+    except FeedError as e:
+        row.versions_error = str(e)
+        logger.warning(f"Reading the newest component versions failed: {e}")
+    else:
+        row.versions_error = None
+        row.latest_versions = versions
+        row.versions_branch = branch
+        row.versions_commit = versions_commit
+        row.versions_fetched = now
+        logger.info(f"Newest component versions: {len(versions)} components at {branch} {versions_commit[:12]}")
     db.commit()
-    logger.info(f"News and fixes check: {len(feed['news'])} news, {len(feed['fixes'])} fixes at {commit[:12]}")
     return row
 
 
@@ -307,7 +386,16 @@ def feed_view(db: Session, installed: Dict[str, str]) -> Dict[str, Any]:
     )
     pending = sum(1 for f in fixes if f["status"] in (AVAILABLE, APPLY_FROM_IDE))
     unread = sum(1 for n in news if not n["read"])
+    # Before the first read of the newest versions there is nothing to compare;
+    # versions_fetched is then empty, which the page says.
+    latest = row.latest_versions if row is not None and row.latest_versions is not None else {}
+    updates = newer_versions(latest, installed)
     return {
+        "updates": updates,
+        "versions_branch": row.versions_branch if row else None,
+        "versions_commit": row.versions_commit if row else None,
+        "versions_fetched": row.versions_fetched.isoformat() if row and row.versions_fetched else None,
+        "versions_error": row.versions_error if row else None,
         "url": row.url if row else None,
         "last_checked": row.last_checked.isoformat() if row and row.last_checked else None,
         "last_error": row.last_error if row else None,

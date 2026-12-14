@@ -109,6 +109,27 @@ async def app_lifespan(app: FastAPI):
             conn.commit()
             logger.info("Added feed_commit column to fix_feed table")
 
+    # fix_feed tables made before the newest component versions were read have
+    # none of these columns.
+    with get_engine().connect() as conn:
+        for column, kind in (
+            ("latest_versions", "JSON"),
+            ("versions_branch", "TEXT"),
+            ("versions_commit", "VARCHAR(40)"),
+            ("versions_fetched", "TIMESTAMP WITH TIME ZONE"),
+            ("versions_error", "TEXT"),
+        ):
+            if not conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name='fix_feed' AND column_name=:column"
+                ),
+                {"column": column},
+            ).fetchone():
+                conn.execute(text(f"ALTER TABLE fix_feed ADD COLUMN {column} {kind}"))
+                conn.commit()
+                logger.info("Added %s column to fix_feed table", column)
+
     # notebook_jobs tables made before a run's options were kept have none of
     # these columns.
     with get_engine().connect() as conn:

@@ -55,6 +55,15 @@ class FixEntry(BaseModel):
     ide_command: Optional[str] = None
 
 
+class ComponentUpdate(BaseModel):
+    """An installed component whose version on the platform's branch is higher."""
+    component: str
+    installed_version: str
+    latest_version: str
+    # The VERSION file in thinkube/thinkube the newest version was read from.
+    path: str
+
+
 class FeedResponse(BaseModel):
     """News and fixes, with each fix's status on this cluster."""
     url: Optional[str] = None
@@ -68,6 +77,14 @@ class FeedResponse(BaseModel):
     fixes: List[FixEntry]
     pending_fixes: int
     unread_news: int
+    # Installed components with a newer version on the platform's branch of thinkube/thinkube.
+    updates: List[ComponentUpdate]
+    # The branch and commit of thinkube/thinkube the newest versions were read from.
+    versions_branch: Optional[str] = None
+    versions_commit: Optional[str] = None
+    versions_fetched: Optional[str] = None
+    # The failure of the last read of the newest versions; updates are then from the last read that succeeded.
+    versions_error: Optional[str] = None
 
 
 class ApplyResponse(BaseModel):
@@ -97,7 +114,9 @@ async def list_news_and_fixes(
 ):
     """News and fixes for this platform release, with each fix's status on this cluster.
 
-    A fix's status is applied (the component runs the fixed version or newer),
+    updates lists each installed component whose VERSION on the platform's
+    branch of thinkube/thinkube is higher than the one it runs, with or
+    without a fix entry. A fix's status is applied (the component runs the fixed version or newer),
     available (apply_fix applies it), not_installed (the component is not on
     this cluster), or apply_from_ide (a fix of thinkube-control itself; run
     its ide_command in Thinkube IDE). last_error is the failure of the last

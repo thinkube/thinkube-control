@@ -32,6 +32,14 @@ export interface FixEntry {
   ide_command: string | null;
 }
 
+// An installed component whose version on the platform's branch of thinkube is higher.
+export interface ComponentUpdate {
+  component: string;
+  installed_version: string;
+  latest_version: string;
+  path: string;
+}
+
 export interface FixesFeed {
   url: string | null;
   last_checked: string | null;
@@ -42,6 +50,11 @@ export interface FixesFeed {
   fixes: FixEntry[];
   pending_fixes: number;
   unread_news: number;
+  updates: ComponentUpdate[];
+  versions_branch: string | null;
+  versions_commit: string | null;
+  versions_fetched: string | null;
+  versions_error: string | null;
 }
 
 interface FixesState {

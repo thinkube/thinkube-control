@@ -9,7 +9,7 @@ import { TkButton, TkBadge } from 'thinkube-style/components/buttons-badges'
 import { TkCard, TkCardHeader, TkCardTitle, TkCardContent } from 'thinkube-style/components/cards-data'
 import { TkErrorAlert, TkInfoAlert } from 'thinkube-style/components/feedback'
 import { TkPageWrapper } from 'thinkube-style/components/utilities'
-import { useFixesStore, type FixEntry, type NewsEntry } from '../stores/useFixesStore'
+import { useFixesStore, type ComponentUpdate, type FixEntry, type NewsEntry } from '../stores/useFixesStore'
 import { useRunsStore } from '../stores/useRunsStore'
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'never')
@@ -46,6 +46,18 @@ function FixCard({ fix, onApply, queued }: { fix: FixEntry; onApply: () => void;
         )}
       </TkCardContent>
     </TkCard>
+  )
+}
+
+function UpdateRow({ update }: { update: ComponentUpdate }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-b-0">
+      <span className="font-medium">{update.component}</span>
+      <span>
+        installed v{update.installed_version} → v{update.latest_version}
+        <span className="ml-2 font-mono text-xs text-muted-foreground">{update.path}</span>
+      </span>
+    </div>
   )
 }
 
@@ -95,7 +107,7 @@ export default function NewsAndFixesPage() {
   const fixes = (feed?.fixes ?? []).filter(f => f.status !== 'not_installed')
 
   return (
-    <TkPageWrapper description="News about this Thinkube release, and fixes for the components installed on this cluster.">
+    <TkPageWrapper description="News about this Thinkube release, fixes for the components installed on this cluster, and the components that have a newer version.">
       <div className="space-y-8"> {/* @allowed-inline */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="text-sm text-muted-foreground">
@@ -130,6 +142,34 @@ export default function NewsAndFixesPage() {
                   />
                 ))}
               </div>
+            )}
+        </div>
+
+        <div>
+          <h2 className="text-2xl font-bold mb-4">Newer versions</h2>
+          {feed?.versions_error && (
+            <TkErrorAlert>
+              Reading the newest versions failed at {when(feed.last_checked)}: {feed.versions_error}
+              {feed.versions_fetched && ` What is shown was read at ${when(feed.versions_fetched)}.`}
+            </TkErrorAlert>
+          )}
+          <p className="mb-4 text-sm text-muted-foreground">
+            Components on this cluster that run a lower version than the one in thinkube
+            {feed?.versions_branch && ` (branch ${feed.versions_branch}`}
+            {feed?.versions_commit && `, ${feed.versions_commit.slice(0, 12)}`}
+            {feed?.versions_branch && ')'}.
+            A fix above applies its version; a newer version without a fix is installed by running the component's playbooks again.
+          </p>
+          {!feed?.versions_fetched
+            ? <p className="text-sm text-muted-foreground">The newest versions have not been read yet.</p>
+            : feed.updates.length === 0
+            ? <p className="text-sm text-muted-foreground">Every component runs the newest version.</p>
+            : (
+              <TkCard>
+                <TkCardContent className="pt-4">
+                  {feed!.updates.map(update => <UpdateRow key={update.component} update={update} />)}
+                </TkCardContent>
+              </TkCard>
             )}
         </div>
 

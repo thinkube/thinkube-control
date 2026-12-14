@@ -224,3 +224,74 @@ def test_a_checkout_on_another_branch_is_refused(repos):
     git(checkout, "checkout", "-q", "-b", "work")
     with pytest.raises(ff.CheckoutError, match="is on branch 'work'"):
         run_update(fix, checkout, upstream)
+
+
+# The newest component versions, read from the platform's branch of thinkube.
+
+def put_version(repo, folder, version):
+    path = repo / folder / "VERSION"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(version + "\n")
+    git(repo, "add", str(path.relative_to(repo)))
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", folder)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize(
+    "path, name",
+    [
+        ("ansible/40_thinkube/core/jupyterhub/VERSION", "jupyterhub"),
+        ("ansible/40_thinkube/optional/valkey/VERSION", "valkey"),
+        ("ansible/40_thinkube/core/infrastructure/gpu_operator/VERSION", "gpu-operator"),
+        ("VERSION", None),
+        ("ansible/40_thinkube/core/jupyterhub/10_deploy.yaml", None),
+        ("ansible/30_networking/dns/VERSION", None),
+    ],
+)
+def test_a_component_is_named_by_the_folder_of_its_version_file(path, name):
+    assert ff.component_name(path) == name
+
+
+def test_the_newest_versions_are_read_from_the_fetched_branch(repos):
+    upstream, checkout = repos
+    put_version(upstream, "ansible/40_thinkube/optional/valkey", "0.1.2")
+    head = put_version(upstream, "ansible/40_thinkube/core/infrastructure/gpu_operator", "0.1.1")
+    before = git(checkout, "rev-parse", "HEAD")
+
+    versions, branch, commit = ff.fetch_latest_versions(checkout=checkout, remote_url=str(upstream))
+
+    assert versions == {
+        "valkey": {"version": "0.1.2", "path": "ansible/40_thinkube/optional/valkey/VERSION"},
+        "gpu-operator": {"version": "0.1.1", "path": "ansible/40_thinkube/core/infrastructure/gpu_operator/VERSION"},
+    }
+    assert (branch, commit) == ("release-0.1", head)
+    assert git(checkout, "rev-parse", "HEAD") == before
+
+
+def test_a_version_file_that_is_not_a_version_is_refused(repos):
+    upstream, checkout = repos
+    put_version(upstream, "ansible/40_thinkube/optional/valkey", "next")
+    with pytest.raises(ff.FeedError, match="valkey/VERSION .* holds 'next'"):
+        ff.fetch_latest_versions(checkout=checkout, remote_url=str(upstream))
+
+
+def test_a_missing_checkout_is_named(tmp_path, monkeypatch):
+    monkeypatch.setenv("THINKUBE_BRANCH", "main")
+    with pytest.raises(ff.FeedError, match="does not exist"):
+        ff.fetch_latest_versions(checkout=tmp_path / "none", remote_url=str(tmp_path))
+
+
+def test_only_an_installed_component_with_a_higher_version_is_newer():
+    latest = {
+        "jupyterhub": {"version": "0.1.3", "path": "ansible/40_thinkube/core/jupyterhub/VERSION"},
+        "valkey": {"version": "0.1.0", "path": "ansible/40_thinkube/optional/valkey/VERSION"},
+        "cvat": {"version": "0.1.4", "path": "ansible/40_thinkube/optional/cvat/VERSION"},
+        "gitea": {"version": "0.1.10", "path": "ansible/40_thinkube/core/gitea/VERSION"},
+    }
+    installed = {"jupyterhub": "0.1.0", "valkey": "0.1.0", "gitea": "0.1.9", "my-app": "0.1.0"}
+    assert ff.newer_versions(latest, installed) == [
+        {"component": "gitea", "installed_version": "0.1.9", "latest_version": "0.1.10",
+         "path": "ansible/40_thinkube/core/gitea/VERSION"},
+        {"component": "jupyterhub", "installed_version": "0.1.0", "latest_version": "0.1.3",
+         "path": "ansible/40_thinkube/core/jupyterhub/VERSION"},
+    ]
