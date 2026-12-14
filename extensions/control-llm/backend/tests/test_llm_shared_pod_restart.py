@@ -42,7 +42,9 @@ def world(monkeypatch, llm_backend_types_installed):
     monkeypatch.setattr(disc, "llm_backend_discovery", NS(list_backends=lambda: [pod],
                                                           get_backend=lambda b: pod if b == BACKEND else None))
     released = []
-    monkeypatch.setattr(trk, "llm_gpu_tracker", NS(release_allocation=released.append))
+    # The part's allocation is recorded already: a part the pod lists keeps it
+    monkeypatch.setattr(trk, "llm_gpu_tracker", NS(release_allocation=released.append,
+                                                   get_eviction_candidates=lambda: [NS(model_id=PART)]))
     return NS(registry=registry, entry=entry, pod=pod, released=released)
 
 
