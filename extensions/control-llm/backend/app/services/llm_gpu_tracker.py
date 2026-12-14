@@ -87,6 +87,22 @@ def _floored_util(
     return min(max(util, min_util), 0.95)
 
 
+# The share of a GPU's memory the Scheduler keeps free (its placement's MARGIN)
+GPU_MARGIN = 0.05
+
+
+def _measured_room_gb(metrics: dict, arch: str, ai_budget: float, booked_gb: float) -> float:
+    """The memory a further model has room in on a node, from what the node reports in use. On GPUs with memory
+    of their own: each GPU's memory less what it uses and the share the Scheduler keeps free, summed. On a GPU
+    that takes the system's memory: the node's available memory, within the AI budget less what the gateway
+    booked there."""
+    if arch == "uma":
+        return round(max(min(metrics.get("gpu_allocatable_bytes", 0) / (1024**3), ai_budget - booked_gb), 0.0), 1)
+    free_mb = sum(max(g["memory_total_mb"] * (1 - GPU_MARGIN) - g["memory_used_mb"], 0.0)
+                  for g in metrics.get("gpus", []))
+    return round(free_mb / 1024.0, 1)
+
+
 def _reserved_gb(allocs) -> float:
     """Memory reserved up front on a node. One-model backends reserve per
     model; a shared backend (Ollama) manages its models' memory itself
@@ -364,7 +380,7 @@ class LLMGPUTracker:
         """Translate a model footprint into arch-correct vLLM/pod knobs.
 
         Returns a dict with arch, total_gb, ai_budget_gb, gpu_memory_utilization,
-        pod_mem_limit_gb, tensor_parallel_size, fits, reason. The gateway plans
+        engine_gb, pod_mem_limit_gb, tensor_parallel_size, fits, reason. The gateway plans
         strictly within ai_budget — fits is False when the footprint (+ margin)
         exceeds it.
 
@@ -414,6 +430,7 @@ class LLMGPUTracker:
                 # a small context can't drive util below the weight footprint.
                 util = round(_floored_util(util, weight_gb, total_gb), 2)
             pod_mem = int(round(max(target_gb, util * total_gb) + margin))
+            engine_gb = util * total_gb
             tp = 1
             remaining = max(ai_budget - reserved_on_node, 0.0)
             # The memory quota of a GPU component's namespace is at most
@@ -446,6 +463,7 @@ class LLMGPUTracker:
                     2,
                 )
             pod_mem = int(round(max(8.0, 0.25 * target_gb + 4.0)))
+            engine_gb = util * per_vram * tp
             if tp > node.gpu_count:
                 return {"fits": False, "reason": (
                     f"model needs ~{target_gb:.1f} GB, {tp} GPUs of {per_vram:.0f} GB, and "
@@ -477,6 +495,8 @@ class LLMGPUTracker:
             "ai_remaining_gb": round(remaining, 1),
             "reserved_gb": reserved,
             "gpu_memory_utilization": util,
+            # The GPU memory, over all its GPUs, of an engine that takes its gpu_memory_utilization share
+            "engine_gb": round(engine_gb, 2),
             "pod_mem_limit_gb": pod_mem,
             "tensor_parallel_size": tp,
             "fits": fits,
@@ -534,7 +554,7 @@ class LLMGPUTracker:
                         "arch": arch,
                         "platform_reserved_gb": reserved,
                         "ai_budget_gb": ai_budget,
-                        "ai_remaining_gb": round(max(ai_budget - _reserved_gb(allocs), 0.0), 1),
+                        "ai_remaining_gb": _measured_room_gb(metrics, arch, ai_budget, _reserved_gb(allocs)),
                         "real_available_gb": real_available_gb,
                         "metrics_available": True,
                         "per_gpu_metrics": per_gpu,
@@ -564,10 +584,8 @@ class LLMGPUTracker:
             total_mem += updated.total_memory_gb
             used_mem += updated.used_memory_gb
 
-        # A node can accept a new model when its AI budget has headroom beyond the memory already reserved by
-        # co-resident models; whether its GPUs are free is the Scheduler's to say. Ollama's self-managed memory
-        # isn't counted as reserved.
-        can_accept = any((n.ai_budget_gb - _reserved_gb(n.allocations)) > 4.0 for n in nodes)
+        # A node can accept a new model when it has room for one; which GPUs it is given is the Scheduler's to say
+        can_accept = any(n.ai_remaining_gb > 4.0 for n in nodes)
 
         return GPUStatusResponse(
             nodes=nodes,

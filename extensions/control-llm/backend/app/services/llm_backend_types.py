@@ -58,6 +58,9 @@ class BackendType:
     # How long the server may take to start before its pod is restarted
     # (containers[].startupSeconds; 600, the specification's default).
     startup_seconds: int = 600
+    # The server takes the share of each GPU's memory the gateway sets in
+    # VLLM_GPU_MEMORY_UTILIZATION, as vLLM does, whatever its model needs.
+    gpu_memory_share: bool = False
 
     def runs_on(self, compute_capability: Optional[str]) -> bool:
         return not self.gpu_compute_capabilities or compute_capability in self.gpu_compute_capabilities
@@ -88,6 +91,7 @@ def parse_descriptor(namespace: str, descriptor: dict) -> BackendType:
         gpu_compute_capabilities=tuple(str(c) for c in descriptor.get("gpu_compute_capabilities") or ()),
         anthropic_messages=descriptor.get("anthropic_messages") is True,
         startup_seconds=int(descriptor.get("startup_seconds") or 600),
+        gpu_memory_share=descriptor.get("gpu_memory_share") is True,
         **{f: str(descriptor[f]) for f in _FIELDS if f != "port"},
     )
 

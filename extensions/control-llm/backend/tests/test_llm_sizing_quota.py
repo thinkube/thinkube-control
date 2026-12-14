@@ -54,3 +54,26 @@ def test_a_calibrated_share_under_the_quota_fits(tracker):
     plan = asyncio.run(tracker.plan_sizing("tkspark", 84.0, 1, weight_gb=74.7, share_gb=83.7))
     assert plan["pod_mem_limit_gb"] <= UMA_AI_BUDGET_GB
     assert plan["fits"] is True
+
+
+def test_a_plan_says_the_memory_the_engine_takes_with_its_share(tracker):
+    plan = asyncio.run(tracker.plan_sizing("tkspark", 35.0, 1, weight_gb=27.0))
+    assert plan["engine_gb"] == round(plan["gpu_memory_utilization"] * TOTAL_GB, 2)
+    assert plan["engine_gb"] > 35.0
+
+
+def test_the_room_on_gpus_with_memory_of_their_own_is_what_each_reports_free():
+    from app.services.llm_gpu_tracker import _measured_room_gb
+
+    # tkamd2: GPU 0 holds the heads pod (21,927 MiB in use), GPU 1 is empty; 5% of each is kept free
+    metrics = {"gpus": [{"memory_total_mb": 24576.0, "memory_used_mb": 21927.0},
+                        {"memory_total_mb": 24576.0, "memory_used_mb": 1.0}]}
+    assert _measured_room_gb(metrics, "discrete", 48.0, 0.0) == 24.2
+
+
+def test_the_room_on_unified_memory_is_the_available_memory_within_the_budget():
+    from app.services.llm_gpu_tracker import _measured_room_gb
+
+    gib = 1024 ** 3
+    assert _measured_room_gb({"gpu_allocatable_bytes": 21 * gib}, "uma", 96.0, 40.0) == 21.0
+    assert _measured_room_gb({"gpu_allocatable_bytes": 60 * gib}, "uma", 96.0, 50.0) == 46.0

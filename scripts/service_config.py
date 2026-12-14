@@ -73,6 +73,8 @@ class LLMBackend(BaseModel):
     gpu_compute_capabilities: List[str] = []
     # The server answers the Anthropic Messages API at <api_path>/messages.
     anthropic_messages: bool = False
+    # The server takes the share of each GPU's memory the gateway sets in VLLM_GPU_MEMORY_UTILIZATION.
+    gpu_memory_share: bool = False
 
 
 class ServiceConfigRequest(BaseModel):
@@ -114,6 +116,7 @@ def llm_backend_descriptor(
         "health_path": container.health or DEFAULT_HEALTH_PATH,
         "gpu_compute_capabilities": backend.gpu_compute_capabilities,
         "anthropic_messages": backend.anthropic_messages,
+        "gpu_memory_share": backend.gpu_memory_share,
         "startup_seconds": container.startupSeconds or DEFAULT_STARTUP_SECONDS,
     }
 

@@ -48,6 +48,11 @@ def test_a_descriptor_becomes_a_backend_type_in_its_namespace():
     assert backend.performance and not backend.shared
 
 
+def test_a_server_that_takes_a_share_of_the_gpus_memory_says_so():
+    assert parse_descriptor("vllm", {**VLLM, "gpu_memory_share": True}).gpu_memory_share
+    assert not parse_descriptor("vllm", VLLM).gpu_memory_share
+
+
 def test_a_descriptor_missing_fields_names_them():
     with pytest.raises(ValueError, match="port, api_path"):
         parse_descriptor("vllm", {k: v for k, v in VLLM.items() if k not in ("port", "api_path")})

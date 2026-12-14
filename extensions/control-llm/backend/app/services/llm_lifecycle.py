@@ -952,8 +952,10 @@ class LLMLifecycleManager:
             payload["pod_mem_limit_gb"] = sizing["pod_mem_limit_gb"]
         if sizing.get("tensor_parallel_size"):
             payload["tensor_parallel_size"] = sizing["tensor_parallel_size"]
+        if llm_backend_types.require(perf_type).gpu_memory_share and sizing.get("engine_gb") is not None:
+            payload["engine_gb"] = sizing["engine_gb"]
 
-        backend_id = f"{perf_type}-{node}/{model_slug(model_id)}"
+        backend_id =f"{perf_type}-{node}/{model_slug(model_id)}"
         llm_model_registry.update_model_state(model_id, ModelState.loading, backend_id)
         if calibrated:
             from app.services.llm_gpu_tracker import CALIBRATED_MARGIN_GB
@@ -1023,7 +1025,8 @@ class LLMLifecycleManager:
             try:
                 try:
                     hold = await gpu_holds.ask(model_id, node, gpu_count,
-                                               *self._hold_memory(node, gpu_count, estimated_memory))
+                                               *self._hold_memory(node, gpu_count, estimated_memory,
+                                                                  payload.get("engine_gb")))
                     gpu_ids = await gpu_holds.granted(hold["id"])
                 except gpu_holds.HoldError as e:
                     llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
@@ -1065,17 +1068,21 @@ class LLMLifecycleManager:
             )
 
     @staticmethod
-    def _hold_memory(node: str, gpu_count: int, estimated_memory: float) -> tuple:
+    def _hold_memory(node: str, gpu_count: int, estimated_memory: float,
+                     engine_gb: Optional[float] = None) -> tuple:
         """(the memory a model's pod takes on each of its GPUs, the memory it takes beside it), in GiB, as its
-        hold says them to the Scheduler: the gateway's estimate of the model's footprint, whole on a node whose
-        GPU takes its memory from the system's, spread over its GPUs on a node of GPUs with memory of their own.
-        A server that takes more of a GPU than the model needs (a share of its memory, as vLLM does) is counted
-        by the Scheduler for what the GPU reports once it has loaded."""
+        hold says them to the Scheduler: the gateway's figure for the model's footprint, or, for a server that
+        takes a share of the GPU's memory whatever the model needs (engine_gb, the share over all its GPUs),
+        that share when it is larger. Whole on a node whose GPU takes its memory from the system's, spread over
+        its GPUs on a node of GPUs with memory of their own. The Scheduler counts a hold by this figure until the
+        GPU reports the pod's memory, so a hold below what the server takes lets other work onto memory it is
+        about to take."""
         from app.services.llm_gpu_tracker import llm_gpu_tracker
 
+        taken = max(estimated_memory, engine_gb or 0.0)
         if llm_gpu_tracker.memory_type(node) == "uma":
-            return round(estimated_memory, 2), 0
-        return round(estimated_memory / gpu_count, 2), 0
+            return round(taken, 2), 0
+        return round(taken / gpu_count, 2), 0
 
     async def give_up(self, hold_id: str, model_id: str, needed_for: str) -> str:
         """The Scheduler asks for the GPUs of a model's hold, for work of a higher priority: the model's pod is

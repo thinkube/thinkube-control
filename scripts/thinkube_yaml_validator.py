@@ -190,6 +190,11 @@ def validate_llm_backend(config: Dict[str, Any]) -> List[str]:
             f"spec.llm_backend.anthropic_messages must be true or false, got: {backend['anthropic_messages']}"
         )
 
+    if 'gpu_memory_share' in backend and not isinstance(backend['gpu_memory_share'], bool):
+        errors.append(
+            f"spec.llm_backend.gpu_memory_share must be true or false, got: {backend['gpu_memory_share']}"
+        )
+
     container_name = backend.get('container')
     container = next(
         (c for c in spec.get('containers', []) if c.get('name') == container_name), None

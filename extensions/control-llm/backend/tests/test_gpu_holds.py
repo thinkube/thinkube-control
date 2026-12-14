@@ -60,8 +60,10 @@ def world(monkeypatch):
                            released=released, state=state)
 
 
-def load(estimated=3.0, node="tkamd2", gpus=1):
+def load(estimated=3.0, node="tkamd2", gpus=1, engine_gb=None):
     payload = {"model_id": MODEL, "task": "feature-extraction"}
+    if engine_gb is not None:
+        payload["engine_gb"] = engine_gb
     asyncio.run(LLMLifecycleManager()._load_performance_background(MODEL, "vllm", node, gpus, payload, estimated))
 
 
@@ -82,6 +84,18 @@ def test_the_hold_says_the_models_estimated_memory(world, holds):
     world.entry.backend_id = BACKEND
     load(estimated=30.0, gpus=2)
     assert [(a["gpus"], a["gpu_memory_gb"]) for a in holds.asked] == [(1, 31.5), (2, 15.0)]
+
+
+def test_the_hold_of_a_server_that_takes_a_share_says_the_share_when_it_is_larger(world, holds):
+    # vLLM given 0.42 of a GB10's 122 GiB takes 51.2 GiB, whatever the 35 GiB the model is estimated at
+    world.entry.backend_id = f"vllm-tkspark/{model_slug(MODEL)}"
+    load(estimated=35.0, node="tkspark", engine_gb=51.24)
+    # On two GPUs with memory of their own, the share is spread over them
+    world.entry.backend_id = BACKEND
+    load(estimated=10.0, gpus=2, engine_gb=28.8)
+    # A share below the estimate leaves the estimate
+    load(estimated=12.0, engine_gb=8.0)
+    assert [(a["gpus"], a["gpu_memory_gb"]) for a in holds.asked] == [(1, 51.24), (2, 14.4), (1, 12.0)]
 
 
 def test_a_load_the_scheduler_gives_no_gpu_is_refused_with_its_reason(world, holds):

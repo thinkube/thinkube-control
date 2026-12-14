@@ -57,8 +57,14 @@ def test_the_descriptor_names_the_base_deployment_port_and_health_path():
         "health_path": "/health",
         "gpu_compute_capabilities": [],
         "anthropic_messages": False,
+        "gpu_memory_share": False,
         "startup_seconds": 600,
     }
+
+
+def test_the_descriptor_says_the_server_takes_a_share_of_the_gpus_memory():
+    backend = {**BACKEND, "gpu_memory_share": True}
+    assert _service(llm_backend=backend)["llm_backend"]["gpu_memory_share"] is True
 
 
 def test_the_descriptor_carries_the_containers_start_window():
