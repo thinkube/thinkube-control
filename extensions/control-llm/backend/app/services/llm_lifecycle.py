@@ -355,8 +355,18 @@ class LLMLifecycleManager:
         return None, self._estimate_memory(entry, context)
 
     def planned_memory_gb(self, model_id: str) -> Optional[float]:
-        """The node memory planned for the model's last load, when it was calibrated."""
+        """The node memory planned for the model's last load by this gateway process."""
         return self._planned_gb.get(model_id)
+
+    def booked_memory_gb(self, entry, context: int, node: str) -> float:
+        """The node memory to book for a model a pod serves with this context, as its load plans it: the
+        calibrated figure and its margin, else the estimate."""
+        from app.services.llm_gpu_tracker import CALIBRATED_MARGIN_GB
+
+        calibrated = self._calibrated_memory(entry, context, node)
+        if calibrated:
+            return round(calibrated[1] + CALIBRATED_MARGIN_GB, 2)
+        return self._estimate_memory(entry, context)
 
     def _gpus_needed(self, estimated_memory_gb: float, node_name: str) -> int:
         import math
@@ -961,7 +971,7 @@ class LLMLifecycleManager:
             from app.services.llm_gpu_tracker import CALIBRATED_MARGIN_GB
             self._planned_gb[model_id] = round(estimated_memory + CALIBRATED_MARGIN_GB, 2)
         else:
-            self._planned_gb.pop(model_id, None)
+            self._planned_gb[model_id] = estimated_memory
 
         asyncio.create_task(
             self._load_performance_background(

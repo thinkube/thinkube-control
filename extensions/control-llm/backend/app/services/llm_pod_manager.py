@@ -190,6 +190,22 @@ class LLMPodManager:
             raise ValueError(f"A {backend_type} pod serves one model; the model is required")
         return model_slug(model_id)
 
+    def served_context(self, backend_type: str, node_name: str, model_id: str) -> int:
+        """The context a one-model pod serves: MAX_CONTEXT_LENGTH, which the load sets on its Deployment."""
+        from kubernetes import client, config as k8s_config
+
+        try:
+            k8s_config.load_incluster_config()
+        except k8s_config.ConfigException:
+            k8s_config.load_kube_config()
+        name = self._make_deployment_name(backend_type, node_name, model_id)
+        deployment = client.AppsV1Api().read_namespaced_deployment(name, self._get_namespace(backend_type))
+        value = self._get_container_env(deployment, "MAX_CONTEXT_LENGTH")
+        if not value:
+            raise ValueError(f"the Deployment {name} has no MAX_CONTEXT_LENGTH; a load sets it, so the pod was "
+                             "not started by a load of the gateway")
+        return int(value)
+
     def gpu_slots_of(self, backend_type: str, node_name: str, model_id: str) -> int:
         """The time-slice slots a one-model pod holds: its Deployment's nvidia.com/gpu request."""
         from kubernetes import client, config as k8s_config

@@ -633,13 +633,18 @@ class LLMModelRegistry:
             return
         entry = self._models.get(model_id)
         estimated = lifecycle.planned_memory_gb(model_id)
-        if estimated is None:
-            estimated = lifecycle._estimate_memory(entry) if entry else 4.0
         backend_type, node_name = parse_backend_id(backend_id)
         slots = 1
         if node_name and not is_shared_backend_id(backend_id):
             from app.services.llm_pod_manager import llm_pod_manager
             slots = llm_pod_manager.gpu_slots_of(backend_type, node_name, model_id)
+            if estimated is None:
+                # A pod this process did not load (the gateway started again since): booked for the context it
+                # serves, not the model's longest
+                context = llm_pod_manager.served_context(backend_type, node_name, model_id)
+                estimated = lifecycle.booked_memory_gb(entry, context, node_name)
+        if estimated is None:
+            estimated = lifecycle._estimate_memory(entry) if entry else 4.0
         gpu_tracker.record_allocation(model_id, backend_id, estimated, node_name=node_name, slots=slots)
 
 
