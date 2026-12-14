@@ -220,7 +220,7 @@ class LLMLifecycleManager:
         # The serving context when the caller does not say: the largest of
         # 32k, 16k, 8k that the model allows and the node has memory for.
         if max_context_length is None:
-            max_context_length = await self._default_context(entry, node)
+            max_context_length = await self._default_context(entry, node, backend_type.gpu_memory_share)
 
         driver = backend_type.driver
         if gpus is not None and driver == DRIVER_OLLAMA:
@@ -299,7 +299,7 @@ class LLMLifecycleManager:
         best = max(free or nodes, key=lambda n: n.ai_remaining_gb)
         return best.name
 
-    async def _default_context(self, entry, node: str) -> int:
+    async def _default_context(self, entry, node: str, takes_share: bool = False) -> int:
         """The largest of CONTEXT_CHOICES the model allows and the node has memory for."""
         from app.services.llm_gpu_tracker import llm_gpu_tracker
 
@@ -310,7 +310,7 @@ class LLMLifecycleManager:
             share, estimated = self._memory_plan(entry, context, node)
             sizing = await llm_gpu_tracker.plan_sizing(
                 node, estimated, self._gpus_needed(estimated, node), weight_gb=weight,
-                share_gb=share,
+                share_gb=share, takes_share=takes_share,
             )
             if sizing.get("fits"):
                 return context
@@ -902,6 +902,7 @@ class LLMLifecycleManager:
             weight_gb=(self._weight_gb(entry) or 0.0) + drafter_gb,
             share_gb=share_gb,
             estimate_binds=not chosen,
+            takes_share=llm_backend_types.require(perf_type).gpu_memory_share,
         )
 
         # Node-safety rail: if it won't fit the operator-chosen node, refuse here

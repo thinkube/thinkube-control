@@ -341,6 +341,7 @@ class LLMModelRegistry:
 
         await asyncio.sleep(2)
         await self._refresh_backends()
+        await self._read_node_memory()
         self._reconcile_states()
 
         while self._is_running:
@@ -349,12 +350,21 @@ class LLMModelRegistry:
                 if self._is_running:
                     await asyncio.to_thread(self._poll_catalog)
                     await self._refresh_backends()
+                    await self._read_node_memory()
                     self._reconcile_states()
                     await self._start_again()
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"Model registry poll failed: {e}")
+
+    @staticmethod
+    async def _read_node_memory():
+        """Read each GPU node's metrics, which keep its memory known to the bookings of the pass that follows."""
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+
+        for node in llm_gpu_tracker.node_names():
+            await llm_gpu_tracker.fetch_node_metrics(node)
 
     async def _start_again(self):
         """Start the pods that gave their GPUs up for work of a higher priority, once the Scheduler gives them

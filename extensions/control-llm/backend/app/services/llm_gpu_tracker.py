@@ -392,7 +392,7 @@ class LLMGPUTracker:
     async def plan_sizing(
         self, node_name: str, target_gb: float, gpu_count: int = 1,
         weight_gb: Optional[float] = None, share_gb: Optional[float] = None,
-        estimate_binds: bool = True,
+        estimate_binds: bool = True, takes_share: bool = False,
     ) -> dict:
         """Translate a model footprint into arch-correct vLLM/pod knobs.
 
@@ -412,6 +412,10 @@ class LLMGPUTracker:
         given the GPUs' memory up to the usual share, fails by itself when the
         model does not fit; the node's GPUs still bind. Whether they are free is the Scheduler's to say.
         estimate_fits says what the estimate alone decides.
+
+        takes_share, for a server that takes its gpu_memory_utilization share
+        whatever the model needs (gpu_memory_share): the load fits when the
+        node has room for that share, when it is larger than target_gb.
         """
         node = self._gpu_nodes.get(node_name)
         if not node:
@@ -449,12 +453,13 @@ class LLMGPUTracker:
             pod_mem = int(round(max(target_gb, util * total_gb) + margin))
             engine_gb = util * total_gb
             tp = 1
+            need_gb = max(target_gb, engine_gb) if takes_share else target_gb
             remaining = max(ai_budget - reserved_on_node, 0.0)
             # The memory quota of a GPU component's namespace is at most
             # LLM_UMA_AI_BUDGET_GB (scripts/namespace_quota.py), whatever the
             # node's planning budget; Kubernetes refuses a pod limit above it.
             over_quota = pod_mem > UMA_AI_BUDGET_GB
-            fits = (target_gb + margin) <= remaining and not over_quota
+            fits = (need_gb + margin) <= remaining and not over_quota
         else:
             # Discrete VRAM: util is per-GPU; cgroup only needs host overhead.
             per_vram = node.per_gpu_vram_gb or (total_gb / max(node.gpu_count, 1))
@@ -486,8 +491,9 @@ class LLMGPUTracker:
                     f"model needs ~{target_gb:.1f} GB, {tp} GPUs of {per_vram:.0f} GB, and "
                     f"{node_name} has {node.gpu_count}"
                 )}
+            need_gb = max(target_gb, engine_gb) if takes_share else target_gb
             remaining = max((per_vram * tp) - reserved_on_node, 0.0)
-            estimate_fits = target_gb <= remaining
+            estimate_fits = need_gb <= remaining
             fits = estimate_fits or not estimate_binds
 
         if fits:
@@ -500,7 +506,7 @@ class LLMGPUTracker:
             )
         else:
             reason = (
-                f"model needs ~{target_gb:.1f} GB (+~{margin:.0f} GB margin) but "
+                f"model needs ~{need_gb:.1f} GB (+~{margin:.0f} GB margin) but "
                 f"{node_name} has ~{remaining:.1f} GB free of {ai_budget:.1f} GB "
                 f"AI budget ({arch})"
             )

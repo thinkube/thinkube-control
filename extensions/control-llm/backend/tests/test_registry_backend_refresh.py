@@ -74,9 +74,13 @@ async def test_polling_refreshes_backends_before_reconciling(monkeypatch):
 
     monkeypatch.setattr(r, "_poll_catalog", lambda: order.append("catalog"))
     monkeypatch.setattr(r, "_reconcile_states", reconcile)
+    async def fake_node_memory():
+        order.append("node memory")
+
     monkeypatch.setattr(r, "_refresh_backends", fake_refresh)
+    monkeypatch.setattr(r, "_read_node_memory", fake_node_memory)
     monkeypatch.setattr(asyncio, "sleep", no_wait)
 
     await r.start_polling()
 
-    assert order == ["catalog", "backends", "reconcile"]
+    assert order == ["catalog", "backends", "node memory", "reconcile"]

@@ -77,3 +77,17 @@ def test_the_room_on_unified_memory_is_the_available_memory_within_the_budget():
     gib = 1024 ** 3
     assert _measured_room_gb({"gpu_allocatable_bytes": 21 * gib}, "uma", 96.0, 40.0) == 21.0
     assert _measured_room_gb({"gpu_allocatable_bytes": 60 * gib}, "uma", 96.0, 50.0) == 46.0
+
+
+def test_a_server_that_takes_its_share_fits_only_where_the_share_does(tracker):
+    from app.api.llm.schemas import GPUAllocation
+
+    # Qwen4 holds 80.3 GiB of tkspark's 96 GiB budget; a 0.5 GiB model is estimated at 4 GiB, and vLLM is given
+    # at least its weights and 24 GiB of working memory
+    tracker._allocations = {"tkspark": [GPUAllocation(model_id="Qwen/Qwen4-35B-A3B-FP8",
+                                                      backend_id="vllm-tkspark/qwen-qwen4-35b-a3b-fp8",
+                                                      node_name="tkspark", estimated_memory_gb=80.3, slots=0)]}
+    alone = asyncio.run(tracker.plan_sizing("tkspark", 4.0, 1, weight_gb=0.5))
+    shared = asyncio.run(tracker.plan_sizing("tkspark", 4.0, 1, weight_gb=0.5, takes_share=True))
+    assert alone["fits"] is True
+    assert shared["fits"] is False and f"needs ~{shared['engine_gb']:.1f} GB" in shared["reason"]
