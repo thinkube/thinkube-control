@@ -33,6 +33,10 @@
   gather_facts: true
   vars:
     venvs_host_path: /var/lib/jupyterhub-venvs
+    # Where a notebook server mounts venvs_host_path. A venv is built at this
+    # path, so the paths pip writes into it (the first line of each command
+    # in bin/, bin/activate) are the ones a notebook server sees.
+    venvs_pod_path: /home/thinkube/venvs
     custom_venvs_subpath: custom
     job_namespace: jupyterhub
 

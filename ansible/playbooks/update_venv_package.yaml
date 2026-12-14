@@ -36,6 +36,9 @@
   gather_facts: false
   vars:
     venvs_host_path: /var/lib/jupyterhub-venvs
+    # Where a notebook server mounts venvs_host_path. pip writes the venv's
+    # path into each command it installs, so it runs at this path.
+    venvs_pod_path: /home/thinkube/venvs
     custom_venvs_subpath: custom
     job_namespace: jupyterhub
     job_prefix: "venv-update-{{ venv_name | regex_replace('[^a-z0-9-]', '-') }}"
@@ -120,7 +123,7 @@
                         set -e
                         ARCH=$(uname -m)
                         case "$ARCH" in aarch64) ARCH_NAME=arm64 ;; x86_64) ARCH_NAME=amd64 ;; *) ARCH_NAME="$ARCH" ;; esac
-                        VENV="{{ venvs_host_path }}/{{ custom_venvs_subpath }}/{{ venv_name }}/$ARCH_NAME"
+                        VENV="{{ venvs_pod_path }}/{{ custom_venvs_subpath }}/{{ venv_name }}/$ARCH_NAME"
                         if [ ! -x "$VENV/bin/pip" ]; then
                           {% if copy_required | bool %}
                           echo "no copy of {{ venv_name }} on {{ item }} ($VENV): a node named to update must hold one"
@@ -150,7 +153,7 @@
                       runAsUser: 0
                     volumeMounts:
                       - name: venvs
-                        mountPath: "{{ venvs_host_path }}"
+                        mountPath: "{{ venvs_pod_path }}"
                     resources:
                       limits:
                         cpu: "2"

@@ -14,7 +14,8 @@
 #   - package_list: List of packages
 #   - kubeconfig: Path to kubeconfig
 #   - harbor_registry: Container registry
-#   - venvs_host_path: Base path
+#   - venvs_host_path: Base path on the node
+#   - venvs_pod_path: where a notebook server mounts venvs_host_path
 #   - custom_venvs_subpath: Subpath for custom venvs
 #   - job_namespace: Namespace for build jobs
 #   - venv_nodes: the nodes the venv belongs on (see build_venv.yaml)
@@ -38,8 +39,9 @@
 - name: "Set the venv paths for {{ target_build_arch }}"
   ansible.builtin.set_fact:
     venv_host_dir: "{{ venvs_host_path }}/{{ venv_rel_path | trim }}"
-    venv_pod_dir: "/home/thinkube/venvs/{{ venv_rel_path | trim }}"
+    venv_pod_dir: "{{ venvs_pod_path }}/{{ venv_rel_path | trim }}"
     shadow_custom_dir: "{{ venvs_host_path }}/{{ custom_venvs_subpath }}/{{ venv_name }}"
+    shadow_custom_pod_dir: "{{ venvs_pod_path }}/{{ custom_venvs_subpath }}/{{ venv_name }}"
 
 # A Job's pod template cannot be changed, and a failed build keeps its Job
 # for an hour: remove the previous one so this build can be created.
@@ -96,14 +98,16 @@
                     fi
 
                     echo "=== Building venv: {{ venv_name }} (${ARCH_NAME}) ==="
-                    VENV_PATH="{{ venv_host_dir }}"
+                    # The node's venv folder is mounted where a notebook server
+                    # mounts it, so the venv's paths are valid in the server.
+                    VENV_PATH="{{ venv_pod_dir }}"
                     mkdir -p "$(dirname "$VENV_PATH")"
 
-                    rm -rf "$VENV_PATH" 2>/dev/null || true
+                    rm -rf "$VENV_PATH"
                     {% if venv_is_template | default(false) | bool %}
                     # A template is rebuilt in place; a copy under custom/ would
                     # be registered under the same kernel name and shadow it.
-                    rm -rf "{{ shadow_custom_dir }}" 2>/dev/null || true
+                    rm -rf "{{ shadow_custom_pod_dir }}"
                     {% endif %}
 
                     echo "Creating virtualenv at $VENV_PATH..."
@@ -164,7 +168,7 @@
                     echo "=== Build completed successfully ==="
                 volumeMounts:
                   - name: venvs
-                    mountPath: "{{ venvs_host_path }}"
+                    mountPath: "{{ venvs_pod_path }}"
                 resources:
                   limits:
                     cpu: "4"
