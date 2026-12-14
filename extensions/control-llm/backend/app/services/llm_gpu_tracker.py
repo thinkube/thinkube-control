@@ -127,6 +127,8 @@ class LLMGPUTracker:
         self._node_pod_ips: Dict[str, str] = {}
         self._pod_ips_discovered = False
         self._last_node_discovery = 0.0
+        # Per node, the memory its metrics last reported, in GiB: "uma" (the node's whole memory) or "per_gpu"
+        self._measured_memory: Dict[str, Dict[str, float]] = {}
         self._discover_gpu_nodes()
 
     def refresh_nodes(self) -> int:
@@ -284,6 +286,10 @@ class LLMGPUTracker:
                 if metrics.get("gpu_error"):
                     logger.warning(f"GPU metrics unavailable on {node_name}: {metrics['gpu_error']}")
                     return None
+                self._measured_memory[node_name] = {
+                    "uma": metrics.get("memory_total_bytes", 0) / (1024**3),
+                    "per_gpu": max((g["memory_total_mb"] for g in metrics.get("gpus", [])), default=0) / 1024.0,
+                }
                 return metrics
             except Exception as e:
                 if attempt == 1:
@@ -320,6 +326,17 @@ class LLMGPUTracker:
         if node:
             return node.is_uma
         return False
+
+    def engine_memory_gb(self, node_name: str, share: float, gpus: int) -> Optional[float]:
+        """The GPU memory a server given this share of each GPU's memory takes over its GPUs: of the node's whole
+        memory on a GPU that takes the system's, of each of its GPUs' memory on GPUs with memory of their own, as
+        the node's metrics last reported them. None while no metrics of the node have been read."""
+        measured = self._measured_memory.get(node_name)
+        if not measured:
+            return None
+        if self.memory_type(node_name) == "uma":
+            return round(share * measured["uma"], 2)
+        return round(share * measured["per_gpu"] * gpus, 2)
 
     def memory_type(self, node_name: str) -> str:
         """"uma" or "discrete", by the rule the sizing uses (_budget_for)."""

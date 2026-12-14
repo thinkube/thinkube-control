@@ -641,8 +641,15 @@ class LLMModelRegistry:
             if estimated is None:
                 # A pod this process did not load (the gateway started again since): booked for the context it
                 # serves, not the model's longest
-                context = llm_pod_manager.served_context(backend_type, node_name, model_id)
-                estimated = lifecycle.booked_memory_gb(entry, context, node_name)
+                served = llm_pod_manager.served_settings(backend_type, node_name, model_id)
+                engine_gb = None
+                if served["share"] is not None and llm_backend_types.require(backend_type).gpu_memory_share:
+                    engine_gb = gpu_tracker.engine_memory_gb(node_name, served["share"], served["tensor_parallel"])
+                    if engine_gb is None:
+                        # The node's memory is known once its metrics are read; the next pass books the model
+                        logger.info(f"{model_id} is booked once the metrics of {node_name} are read")
+                        return
+                estimated = lifecycle.booked_memory_gb(entry, served["context"], node_name, engine_gb)
         if estimated is None:
             estimated = lifecycle._estimate_memory(entry) if entry else 4.0
         gpu_tracker.record_allocation(model_id, backend_id, estimated, node_name=node_name, slots=slots)
