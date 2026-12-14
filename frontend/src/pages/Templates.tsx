@@ -16,6 +16,7 @@ import { TkBrandIcon } from 'thinkube-style/components/brand-icons'
 import { TemplateParameterForm } from '../components/TemplateParameterForm'
 import { PlaybookExecutor, type PlaybookExecutorHandle } from '../components/PlaybookExecutor'
 import { AppCard } from '../components/AppCard'
+import { NewKnativeServiceDialog } from '../components/NewKnativeServiceDialog'
 import api from '../lib/axios'
 
 const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] *:max-w-[22rem] gap-x-4 gap-y-6 pt-2'
@@ -111,6 +112,10 @@ export default function Templates() {
     project_name: '',
     project_description: ''
   })
+
+  // New Knative service: the dialog, and a counter that reloads the template list when one is created
+  const [showNewKnative, setShowNewKnative] = useState(false)
+  const [templatesVersion, setTemplatesVersion] = useState(0)
 
   // Publish as Template state
   const [deployedApps, setDeployedApps] = useState<DeployedApp[]>([])
@@ -256,7 +261,7 @@ export default function Templates() {
     }
 
     fetchTemplates()
-  }, [])
+  }, [templatesVersion])
 
   // Fetch deployed apps
   const fetchDeployedApps = useCallback(async () => {
@@ -581,6 +586,25 @@ export default function Templates() {
         successMessage={`Deployment complete! Your application will be available at https://${deployConfig.project_name}.${domainName}`}
         onComplete={handleDeploymentComplete}
       />
+
+      <NewKnativeServiceDialog
+        open={showNewKnative}
+        onOpenChange={setShowNewKnative}
+        onCreated={() => setTemplatesVersion(v => v + 1)}
+      />
+
+      {/* New Knative service */}
+      <TkCard className="mb-8">
+        <TkCardHeader>
+          <TkCardTitle>New Knative service</TkCardTitle>
+        </TkCardHeader>
+        <TkCardContent>
+          <p>Create a Knative service template in a new GitHub repository, ready to deploy.</p>
+        </TkCardContent>
+        <TkCardFooter className="flex justify-end">
+          <TkButton onClick={() => setShowNewKnative(true)}>New Knative service</TkButton>
+        </TkCardFooter>
+      </TkCard>
 
       {/* Manual Template URL */}
       <TkCard className="mb-8">

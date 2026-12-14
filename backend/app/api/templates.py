@@ -1242,6 +1242,83 @@ async def publish_template(
         )
 
 
+class KnativeEnvVar(BaseModel):
+    name: str
+    description: str
+    default: str
+
+
+class KnativeServiceRequest(BaseModel):
+    """The fields a Knative service template differs in."""
+    name: str
+    title: str
+    description: str
+    tags: TypingList[str]
+    min_scale: int
+    max_scale: int
+    container_concurrency: int
+    timeout_seconds: int
+    size: str
+    tests: bool
+    env: TypingList[KnativeEnvVar]
+    private: bool
+
+
+@router.post("/knative-service", operation_id="create_knative_service")
+async def create_knative_service(
+    request: KnativeServiceRequest,
+    current_user: dict = Depends(get_current_user_dual_auth),
+):
+    """
+    Create a new Knative service template and push it to a new GitHub repository.
+
+    Writes manifest.yaml, thinkube.yaml (spec.deployment.type knative, with
+    min_scale, max_scale, container_concurrency, timeout_seconds, the
+    container size small|medium|large|xlarge, and env, each variable with a
+    description and a default), a Containerfile on python-base, and server.py,
+    a standard-library HTTP server whose /health answers; with tests true,
+    also test_server.py and run_tests.sh, which the build runs. The
+    repository is created in the GitHub account of Thinkube Control
+    (GITHUB_USERNAME), tagged v0.1.0, and listed in that account's metadata
+    repository, so the template appears in list_templates: deploy it with
+    deploy_template (template_url is the answer's repo_url).
+
+    Refused with 409 when the repository exists, and 400 naming every wrong field.
+    """
+    from app.services.github_publisher import GitHubPublisher
+    from app.services.knative_scaffold import EnvVar, KnativeServiceSpec
+
+    try:
+        publisher = GitHubPublisher()
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    spec = KnativeServiceSpec(
+        name=request.name,
+        title=request.title,
+        description=request.description,
+        tags=request.tags,
+        min_scale=request.min_scale,
+        max_scale=request.max_scale,
+        container_concurrency=request.container_concurrency,
+        timeout_seconds=request.timeout_seconds,
+        size=request.size,
+        tests=request.tests,
+        env=[EnvVar(name=v.name, description=v.description, default=v.default) for v in request.env],
+    )
+    try:
+        result = await publisher.create_knative_service_template(spec, private=request.private)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except RuntimeError as e:
+        logger.error(f"Creating the Knative service {request.name} failed: {e}")
+        raise HTTPException(status_code=502, detail=str(e))
+    logger.info(f"{current_user.get('preferred_username')} created the Knative service template {result['repo_url']}")
+    return {"status": "created", **result}
+
+
 @router.post(
     "/apps/{app_name}/regenerate-manifests",
     operation_id="regenerate_app_manifests",

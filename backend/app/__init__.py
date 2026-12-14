@@ -468,6 +468,7 @@ MCP_OPERATIONS = [
     "list_deployed_apps",          # Resource
     "delete_app",                  # Tool
     "publish_template",            # Tool
+    "create_knative_service",      # Tool
     "get_commit_rollout",          # Resource
 
     # === Secrets ===

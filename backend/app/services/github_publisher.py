@@ -280,6 +280,73 @@ class GitHubPublisher:
             import asyncio
             await asyncio.sleep(2)
 
+    async def repo_exists(self, name: str) -> bool:
+        """Whether the user's account holds a repository of this name."""
+        async with aiohttp.ClientSession(headers=self._headers) as session:
+            async with session.get(f"{self.api_base}/repos/{self.github_username}/{name}") as resp:
+                if resp.status == 200:
+                    return True
+                if resp.status == 404:
+                    return False
+                raise RuntimeError(f"Cannot read {self.github_username}/{name} on GitHub: {resp.status} {await resp.text()}")
+
+    async def create_knative_service_template(self, spec, private: bool = True) -> Dict:
+        """Write a new Knative service template, push it to a new repository and list it in the catalogue.
+
+        spec is a knative_scaffold.KnativeServiceSpec. A repository that
+        exists is refused: this action only creates.
+        """
+        import tempfile
+
+        from app.services import knative_scaffold
+
+        files = knative_scaffold.render(spec)
+        if await self.repo_exists(spec.name):
+            raise FileExistsError(
+                f"github.com/{self.github_username}/{spec.name} exists; choose another name"
+            )
+
+        repo_data = await self.create_or_update_repo(name=spec.name, description=spec.description, private=private)
+        repo_url = repo_data["html_url"]
+
+        staging = Path(tempfile.mkdtemp(prefix="thinkube-knative-"))
+        try:
+            for path, content in files.items():
+                (staging / path).write_text(content)
+            if "run_tests.sh" in files:
+                (staging / "run_tests.sh").chmod(0o755)
+            self.push_template_code(
+                repo_name=spec.name,
+                source_path=staging,
+                release_tag=f"v{knative_scaffold.VERSION}",
+            )
+        finally:
+            shutil.rmtree(staging)
+
+        template_entry = {
+            "name": spec.name,
+            "org": self.github_username,
+            "full_name": f"{self.github_username}/{spec.name}",
+            "description": spec.description,
+            "type": "application_template",
+            "github_url": repo_url,
+            "ssh_url": f"git@github.com:{self.github_username}/{spec.name}.git",
+            "clone_for_development": False,
+            "deployment_type": "knative",
+            "tags": ["knative", *[t for t in spec.tags if t != "knative"]],
+        }
+        await self.update_metadata_repo(template_entry)
+
+        from app.services.metadata_fetcher import _memory_cache
+        _memory_cache.pop("repositories", None)
+
+        return {
+            "template_name": spec.name,
+            "repo_url": repo_url,
+            "release": f"v{knative_scaffold.VERSION}",
+            "files": sorted(files),
+        }
+
     async def publish_app_as_template(
         self,
         app_name: str,
