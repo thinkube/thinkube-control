@@ -266,8 +266,8 @@ export default function JupyterKernelsPage() {
                 <div>
                   <strong>Templates:</strong>
                   <ul className="list-disc ml-6 mt-1">
-                    <li><strong>fine-tuning</strong>: Base ML + bitsandbytes, peft, trl, Unsloth for model fine-tuning</li>
-                    <li><strong>agent-dev</strong>: Base ML + LangChain, CrewAI, AG2, LangGraph for AI agents</li>
+                    <li><strong>fine-tuning</strong>: Base ML + bitsandbytes, peft, trl, Transformer Engine and Meep², the training library Forge runs</li>
+                    <li><strong>agent-dev</strong>: Base ML + the OpenAI Agents SDK, OpenTelemetry, faiss and tiktoken</li>
                   </ul>
                 </div>
               </TkInfoAlert>

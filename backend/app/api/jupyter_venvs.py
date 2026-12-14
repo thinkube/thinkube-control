@@ -51,7 +51,8 @@ VENV_VARS_FILE = VENV_PACKAGES_FILE.parent / "vars" / "venvs.yaml"
 # Installs that need their own pip flags, added after a template's packages.
 TEMPLATE_DETAILS = {
     "fine-tuning": {
-        "description": "Fine-tuning venv with bitsandbytes, peft and trl",
+        "description": "Fine-tuning venv with bitsandbytes, peft, trl and Meep²",
+        "sections": ["fine-tuning", "meepsquared"],
         "special_installs": [],
     },
     "fine-tuning-unsloth": {
@@ -63,10 +64,8 @@ TEMPLATE_DETAILS = {
         ],
     },
     "agent-dev": {
-        "description": "Agent development venv with LangChain, CrewAI, AG2, and more",
-        "special_installs": [
-            "openlit --no-deps",
-        ],
+        "description": "Agent development venv: the OpenAI Agents SDK, OpenTelemetry, faiss and tiktoken",
+        "special_installs": [],
     },
 }
 

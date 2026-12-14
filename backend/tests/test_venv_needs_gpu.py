@@ -17,6 +17,8 @@ PACKAGES = """
 ipykernel
 [fine-tuning]
 peft
+[meepsquared]
+meepsquared
 [agent-dev]
 langchain
 [unsloth]
@@ -29,7 +31,7 @@ def venv_files(tmp_path, monkeypatch):
     packages = tmp_path / "venv-packages.txt"
     packages.write_text(PACKAGES)
     variables = tmp_path / "venvs.yaml"
-    variables.write_text("jupyter_venvs_version: v0.1.0\nvenv_gpu_sections:\n  - fine-tuning\n  - unsloth\n")
+    variables.write_text("jupyter_venvs_version: v0.1.0\nvenv_gpu_sections:\n  - fine-tuning\n  - meepsquared\n  - unsloth\n")
     monkeypatch.setattr(jv, "VENV_PACKAGES_FILE", packages)
     monkeypatch.setattr(jv, "VENV_VARS_FILE", variables)
     monkeypatch.setattr(jv.read_package_sections, "__defaults__", (packages,))
