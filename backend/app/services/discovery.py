@@ -42,6 +42,7 @@ class ServiceDiscovery:
         A failure is returned as the reason instead of raised, so the app still
         shows on the dashboard, with the reason in place of its version.
         """
+        import certifi
         import urllib3
         from app.core.config import settings
 
@@ -50,8 +51,7 @@ class ServiceDiscovery:
             if self._gitea_token is None:
                 secret = self.core_v1.read_namespaced_secret("gitea-admin-token", "gitea")
                 self._gitea_token = base64.b64decode(secret.data["token"]).decode()
-            http = urllib3.PoolManager(cert_reqs="CERT_NONE")
-            urllib3.disable_warnings()
+            http = urllib3.PoolManager(cert_reqs="CERT_REQUIRED", ca_certs=certifi.where())
             response = http.request(
                 "GET",
                 f"{settings.GITEA_URL}/api/v1{path}",

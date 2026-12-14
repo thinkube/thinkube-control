@@ -618,7 +618,7 @@ git fetch origin main
         values = {}
         async with aiohttp.ClientSession(headers=headers) as session:
             for secret in self.declared_secrets:
-                async with session.post(f"{control}/decrypt/{secret.name}", ssl=False) as resp:
+                async with session.post(f"{control}/decrypt/{secret.name}") as resp:
                     if resp.status == 404:
                         if secret.required:
                             raise RuntimeError(
@@ -652,7 +652,6 @@ git fetch origin main
             async with session.post(
                 f"{control}/track-usage",
                 json={'app_name': self.app_name, 'secret_names': sorted(data)},
-                ssl=False,
             ) as resp:
                 if resp.status != 200:
                     raise RuntimeError(
@@ -702,7 +701,7 @@ git fetch origin main
         api_token = self._decode_secret_data(mcp_secret, 'token')
         url = f"https://control.{self.domain}/api/v1/secrets/"
         async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers={'Authorization': f'Bearer {api_token}'}, ssl=False) as resp:
+            async with session.get(url, headers={'Authorization': f'Bearer {api_token}'}) as resp:
                 if resp.status != 200:
                     raise RuntimeError(
                         f"Could not read the Secrets store (HTTP {resp.status}): {await resp.text()}"
@@ -790,7 +789,7 @@ git fetch origin main
             # Check if repo already exists - if so, just reuse it (truly synchronous)
             check_url = f"https://{gitea_hostname}/api/v1/repos/{org}/{self.gitea_repo_name}"
             DeploymentLogger.debug(f" Checking if repo exists: {check_url}")
-            async with session.get(check_url, headers=headers, ssl=False) as check_resp:
+            async with session.get(check_url, headers=headers) as check_resp:
                 DeploymentLogger.debug(f" Repo check status: {check_resp.status}")
                 if check_resp.status == 200:
                     repo_data = await check_resp.json()
@@ -809,7 +808,7 @@ git fetch origin main
             }
 
             DeploymentLogger.debug(f" About to send POST request to create repo")
-            async with session.post(create_url, headers=headers, json=repo_payload, ssl=False) as resp:
+            async with session.post(create_url, headers=headers, json=repo_payload) as resp:
                 DeploymentLogger.debug(f" POST request completed with status: {resp.status}")
                 if resp.status == 201:
                     DeploymentLogger.log(f"Created Gitea repository: {org}/{self.gitea_repo_name}")
@@ -973,7 +972,7 @@ git fetch origin main
                 'grant_type': 'password'
             }
 
-            async with session.post(token_url, data=token_data, ssl=False) as resp:
+            async with session.post(token_url, data=token_data) as resp:
                 if resp.status != 200:
                     error_text = await resp.text()
                     DeploymentLogger.error(f"Failed to get Keycloak admin token: {resp.status} - {error_text}")
@@ -990,7 +989,7 @@ git fetch origin main
             clients_url = f"{keycloak_url}/admin/realms/{keycloak_realm}/clients"
             query_url = f"{clients_url}?clientId={client_id}"
 
-            async with session.get(query_url, headers=headers, ssl=False) as resp:
+            async with session.get(query_url, headers=headers) as resp:
                 if resp.status != 200:
                     error_text = await resp.text()
                     DeploymentLogger.error(f"Failed to query Keycloak clients: {resp.status} - {error_text}")
@@ -1013,7 +1012,7 @@ git fetch origin main
                 'protocol': 'openid-connect'
             }
 
-            async with session.post(clients_url, headers=headers, json=client_body, ssl=False) as resp:
+            async with session.post(clients_url, headers=headers, json=client_body) as resp:
                 if resp.status == 201:
                     DeploymentLogger.success(f"Created Keycloak client: {client_id}")
                 elif resp.status == 409:
@@ -1865,7 +1864,7 @@ no transformation needed.
 
             # 1. Get all existing webhooks
             hooks_url = f"https://{gitea_hostname}/api/v1/repos/{org}/{repo}/hooks"
-            async with session.get(hooks_url, headers=headers, ssl=False) as resp:
+            async with session.get(hooks_url, headers=headers) as resp:
                 if resp.status != 200:
                     DeploymentLogger.error(f"Failed to get webhooks: {resp.status}")
                     raise RuntimeError(f"Failed to fetch existing webhooks: {resp.status}")
@@ -1890,7 +1889,7 @@ no transformation needed.
                     'events': ['push'],
                     'active': True
                 }
-                async with session.post(hooks_url, headers=headers, json=webhook_payload, ssl=False) as resp:
+                async with session.post(hooks_url, headers=headers, json=webhook_payload) as resp:
                     if resp.status == 201:
                         webhook_data = await resp.json()
                         webhook_id = webhook_data['id']
@@ -1912,7 +1911,7 @@ no transformation needed.
                 for hook in matching_hooks[1:]:
                     hook_id = hook['id']
                     delete_url = f"{hooks_url}/{hook_id}"
-                    async with session.delete(delete_url, headers=headers, ssl=False) as resp:
+                    async with session.delete(delete_url, headers=headers) as resp:
                         if resp.status == 204:
                             DeploymentLogger.log(f"Deleted duplicate webhook ID {hook_id}")
                         else:
@@ -1943,7 +1942,7 @@ no transformation needed.
                 'Content-Type': 'application/json'
             }
             delete_url = f"https://{gitea_hostname}/api/v1/repos/{org}/{repo}"
-            async with session.delete(delete_url, headers=headers, ssl=False) as resp:
+            async with session.delete(delete_url, headers=headers) as resp:
                 if resp.status == 204:
                     DeploymentLogger.log(f"Deleted corrupted Gitea repository: {org}/{repo}")
                     return True
@@ -2293,7 +2292,7 @@ LIMIT 5;"
 
                 # List all repos in the organization
                 list_url = f"https://{gitea_hostname}/api/v1/orgs/{org}/repos"
-                async with session.get(list_url, headers=headers, ssl=False) as resp:
+                async with session.get(list_url, headers=headers) as resp:
                     if resp.status == 200:
                         repos = await resp.json()
                         # Filter repos that match this app name

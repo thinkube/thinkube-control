@@ -552,11 +552,11 @@ GITEA_MAX_PAGES = 20
 
 def _gitea_get(path: str, token: str, params: Dict[str, Any]) -> Any:
     """One GET of Gitea's API as the platform admin; an error names the path and Gitea's answer."""
+    import certifi
     import urllib3
     from app.core.config import settings
 
-    http = urllib3.PoolManager(cert_reqs="CERT_NONE")
-    urllib3.disable_warnings()
+    http = urllib3.PoolManager(cert_reqs="CERT_REQUIRED", ca_certs=certifi.where())
     response = http.request(
         "GET",
         f"{settings.GITEA_URL}/api/v1{path}",
