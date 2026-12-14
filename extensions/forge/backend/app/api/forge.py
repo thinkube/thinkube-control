@@ -250,17 +250,6 @@ def _queue_connected(db: Session) -> None:
                                                     "Forge's Slots page first, so that it can start jobs for you")
 
 
-async def _meepsquared_environment(token: str) -> None:
-    try:
-        found = next((v for v in await control.venvs(token) if v["name"] == runs.MEEPSQUARED_KERNEL), None)
-    except control.ControlError as e:
-        raise _control_failed(e)
-    if found is None or found.get("status") != "success":
-        state = "is not built" if found else "does not exist"
-        raise HTTPException(status_code=422, detail=f"the Python environment {runs.MEEPSQUARED_KERNEL} {state}; create it in "
-                                                    "Thinkube Control (Jupyter environments) with the package meepsquared")
-
-
 def _run_dict(run: Run) -> Dict[str, Any]:
     """The run, with its time left and the memory its training job asks for: the person's, or Meep²'s
     plan's; null, with Meep²'s reason, while the plan does not size it."""
@@ -318,7 +307,6 @@ async def create_run(new: NewRun, user: User = Depends(get_current_user), token:
         raise HTTPException(status_code=422, detail=str(e))
     if new.when == "now" and new.across_slots:
         raise HTTPException(status_code=422, detail="across_slots is for a run that waits for slots")
-    await _meepsquared_environment(token)
     base = next((m for m in await _catalog(token) if m["id"] == new.base_model), None)
     if base is None or not trainable(base, task):
         kind = ("a mirrored encoder (task fill-mask) of the catalogue, which a tagging run trains" if task == "tagging"

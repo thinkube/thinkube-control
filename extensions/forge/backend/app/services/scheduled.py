@@ -61,7 +61,10 @@ def command(kernel: str) -> List[str]:
     """The Python of the job's environment on the node's architecture, running FORGE_SCRIPT."""
     arch = '"$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)"'
     folder = f"{VENVS}/{arch}/{kernel}" if kernel in SYSTEM_VENVS else f"{VENVS}/custom/{kernel}/{arch}"
-    return ["sh", "-c", f'exec {folder}/bin/python3 -u -c "$FORGE_SCRIPT"']
+    built_by = "a notebook server on this node sets it up" if kernel in SYSTEM_VENVS else "build it in Thinkube Control"
+    return ["sh", "-c", f'[ -x {folder}/bin/python3 ] || {{ echo "the Python environment {kernel} is not on '
+                        f'this node ({folder}): {built_by}" >&2; exit 1; }}; '
+                        f'exec {folder}/bin/python3 -u -c "$FORGE_SCRIPT"']
 
 
 def environment(token: str) -> Dict[str, str]:

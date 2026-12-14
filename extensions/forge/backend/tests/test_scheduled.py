@@ -24,7 +24,7 @@ def env(monkeypatch):
 
 def request(**fields):
     return {"name": "Forge r: train", "priority": 2, "resumable": True, "notebook": runs.notebook(),
-            "parameters": {"run_id": "r1", "mode": "train"}, "kernel_name": "meepsquared", "node": "tkamd2",
+            "parameters": {"run_id": "r1", "mode": "train"}, "kernel_name": "nvfp4", "node": "tkamd2",
             "gpus": 2, "memory_gb": 64, "cpu_cores": 16, **fields}
 
 
@@ -35,7 +35,8 @@ def test_a_job_runs_forges_script_with_its_parameters_in_its_environment(env):
     assert (spec["memory_gb"], spec["cpu_cores"], spec["priority"], spec["resumable"]) == (64, 16, 2, True)
     assert spec["mounts"] == ["models", "mlflow", "venvs"] and spec["image"] == "library/tk-jupyter-base:latest"
     assert spec["command"][:2] == ["sh", "-c"]
-    assert '/var/lib/jupyterhub-venvs/custom/meepsquared/"$(uname -m' in spec["command"][2]
+    assert '/var/lib/jupyterhub-venvs/custom/nvfp4/"$(uname -m' in spec["command"][2]
+    assert "the Python environment nvfp4 is not on this node" in spec["command"][2]
     assert spec["command"][2].endswith('/bin/python3 -u -c "$FORGE_SCRIPT"')
     env = spec["env"]
     assert json.loads(env["FORGE_PARAMETERS"]) == {"run_id": "r1", "mode": "train"}

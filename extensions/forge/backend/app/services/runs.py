@@ -38,8 +38,8 @@ NVFP4_MAX_LENGTH = 2048
 # Containerfile of thinkube/tkt-llama-cpp): its converter writes GGUF files that release reads
 LLAMA_CPP_RELEASE = "b11476"
 GGUF_QUANTIZATIONS = ("Q8_0", "F16")
-# The Python environment with Meep²: a Jupyter environment of Thinkube Control, whose kernel has its name
-MEEPSQUARED_KERNEL = "meepsquared"
+# The Python environment with Meep²: the platform's fine-tuning venv, on every GPU node
+MEEPSQUARED_KERNEL = "fine-tuning"
 # The kernel the GGUF export runs on
 KERNEL = "fine-tuning"
 # Control's job states

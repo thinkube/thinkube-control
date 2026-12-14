@@ -30,7 +30,7 @@ class Control:
         self.requests = []
         self.job_state = {"job_id": "j1", "status": "starting", "error": None}
         self.cancelled = []
-        self.venvs = [{"name": "meepsquared", "status": "success"}]
+        self.venvs = []
         self.tokens = []
 
     async def catalog(self, token):
@@ -182,14 +182,6 @@ def test_a_run_needs_the_queue_connected(api):
     api.db.commit()
     r = api.post("/api/v1/runs", json=RUN)
     assert r.status_code == 409 and "Slots page" in r.json()["detail"]
-
-
-def test_a_run_needs_the_meepsquared_environment(api):
-    api.fake.venvs = [{"name": "meepsquared", "status": "building"}]
-    r = api.post("/api/v1/runs", json=RUN)
-    assert r.status_code == 422 and "meepsquared is not built" in r.json()["detail"]
-    api.fake.venvs = []
-    assert "does not exist" in api.post("/api/v1/runs", json=RUN).json()["detail"]
 
 
 def test_steps_or_epochs_and_known_decisions_only(api):

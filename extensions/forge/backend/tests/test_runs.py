@@ -77,7 +77,7 @@ def test_a_plan_or_training_on_several_gpus_is_launched_with_torchrun():
 
 
 def test_the_notebook_runs_on_the_meepsquared_kernel():
-    assert runs.notebook()["metadata"]["kernelspec"]["name"] == "meepsquared"
+    assert runs.notebook()["metadata"]["kernelspec"]["name"] == "fine-tuning"
 
 
 def test_a_job_names_steps_or_epochs_and_leaves_the_rest_to_auto_mode():
@@ -114,7 +114,7 @@ def test_a_plan_job_asks_for_the_plan_and_registers_nothing():
     assert (p["mode"], p["register"], p["catalog_entry"]) == ("plan", False, None)
     assert "resume" not in p
     assert p["preprocessed"] == "/home/u/preprocessed/k1"
-    assert (request["node"], request["gpus"], request["kernel_name"]) == ("tkspark", 1, "meepsquared")
+    assert (request["node"], request["gpus"], request["kernel_name"]) == ("tkspark", 1, "fine-tuning")
     assert request["cell_timeout_seconds"] == runs.PLAN_CELL_SECONDS
 
 
