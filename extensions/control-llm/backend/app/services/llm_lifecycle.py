@@ -720,6 +720,44 @@ class LLMLifecycleManager:
             event.set()
             self._loading_locks.pop(model_id, None)
 
+    def load_again_shared(self, model_id: str) -> None:
+        """Load a model again on the node's pod that serves several models, which answers and no longer lists it:
+        the pod started again, and starts empty. The model is loading until the pod has it. It keeps its
+        allocation, and the pod's hold, which counted it; a pod that refuses it leaves it deployable, with the
+        pod's reason. Called from the registry's reconcile, inside the event loop."""
+        from app.services.llm_model_registry import llm_model_registry
+
+        entry = llm_model_registry.get_model(model_id)
+        backend_id = entry.backend_id
+        llm_model_registry.update_model_state(model_id, ModelState.loading, backend_id)
+        logger.info(f"The pod of {backend_id} no longer lists {model_id}: it started again; loading it there again")
+        asyncio.get_running_loop().create_task(self._load_again_shared(model_id, backend_id))
+
+    async def _load_again_shared(self, model_id: str, backend_id: str) -> None:
+        from app.services.llm_backend_discovery import llm_backend_discovery
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+        from app.services.llm_model_registry import llm_model_registry
+
+        backend = llm_backend_discovery.get_backend(backend_id)
+        if backend is None:
+            refused = f"the pod of {backend_id} stopped before the model was loaded on it again"
+        else:
+            try:
+                async with httpx.AsyncClient(timeout=self.SHARED_LOAD_TIMEOUT) as http:
+                    resp = await http.post(f"{backend.url}{SHARED_POD_ADMIN}/models", json={"model_id": model_id})
+                refused = None if resp.status_code == 200 else f"HTTP {resp.status_code}: {resp.text[:400]}"
+            except httpx.HTTPError as e:
+                refused = f"the pod did not answer: {type(e).__name__}: {e}"
+        if refused is None:
+            llm_model_registry.update_model_state(model_id, ModelState.available, backend_id)
+            logger.info(f"Model '{model_id}' loaded again on {backend_id}")
+            return
+        llm_model_registry.update_model_state(
+            model_id, ModelState.deployable,
+            error=f"The pod of {backend_id} started again without it, and did not load it again: {refused}")
+        llm_gpu_tracker.release_allocation(model_id)
+        logger.warning(f"Model '{model_id}' was not loaded again on {backend_id}: {refused}")
+
     async def _unload_shared(self, model_id: str, backend_type: str, node: str) -> Optional[str]:
         """Ask the node's shared pod to unload the model; the reason it could not, or None. A base whose memory was
         counted with this model moves to another model on the same base."""

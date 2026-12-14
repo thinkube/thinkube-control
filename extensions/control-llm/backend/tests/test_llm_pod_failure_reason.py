@@ -66,3 +66,32 @@ def test_a_pod_kubernetes_refuses_to_create_is_failed_with_the_refusal(monkeypat
     status, detail = LLMPodManager().check_pod_status("vllm", "tkamd2", MODEL)
     assert status == "failed"
     assert detail.startswith("FailedCreate: ") and "exceeded quota" in detail
+
+
+def restarted_pod(ready, terminated):
+    status = SimpleNamespace(
+        state=SimpleNamespace(waiting=None),
+        last_state=SimpleNamespace(terminated=terminated),
+        restart_count=1,
+    )
+    conditions = [SimpleNamespace(type="Ready", status="True" if ready else "False")]
+    return SimpleNamespace(status=SimpleNamespace(container_statuses=[status], phase="Running",
+                                                  conditions=conditions))
+
+
+def test_an_engine_that_exited_and_runs_again_is_failed(monkeypatch):
+    """The container retries the same load: between its back-offs it is Running and not ready."""
+    stopped = SimpleNamespace(exit_code=1, reason="Error", message=SHORT)
+    assert status_of(monkeypatch, restarted_pod(False, stopped)) == (
+        "failed", f"Restarted after it stopped: {SHORT}")
+
+
+def test_without_a_message_the_exit_reason_is_given(monkeypatch):
+    stopped = SimpleNamespace(exit_code=137, reason="OOMKilled", message=None)
+    assert status_of(monkeypatch, restarted_pod(False, stopped)) == (
+        "failed", "Restarted after it stopped: OOMKilled")
+
+
+def test_a_ready_pod_that_restarted_once_is_ready(monkeypatch):
+    stopped = SimpleNamespace(exit_code=1, reason="Error", message=SHORT)
+    assert status_of(monkeypatch, restarted_pod(True, stopped)) == ("ready", "")

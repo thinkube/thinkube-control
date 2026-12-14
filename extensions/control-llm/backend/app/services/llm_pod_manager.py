@@ -804,6 +804,14 @@ class LLMPodManager:
                     ready = any(c.type == "Ready" and c.status == "True" for c in conditions)
                     if ready:
                         return "ready", ""
+                    # A container that stopped and started again before its pod was ever ready has an engine
+                    # that exited: it retries with the same settings, and a back-off between its runs is only
+                    # seen when a check falls into it
+                    for cs in statuses:
+                        t = cs.last_state.terminated if getattr(cs, "last_state", None) else None
+                        if (getattr(cs, "restart_count", 0) or 0) > 0 and t is not None:
+                            reason = (t.message or "").strip() or t.reason or f"exit {t.exit_code}"
+                            return "failed", f"Restarted after it stopped: {reason}"
                 elif pod.status.phase == "Failed":
                     return "failed", pod.status.reason or ""
 

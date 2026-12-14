@@ -479,6 +479,11 @@ class LLMModelRegistry:
                     model_id, matched_backend_id,
                     llm_gpu_tracker, llm_lifecycle,
                 )
+            elif matched_backend_id is None and entry.state == ModelState.available and self._lost_on_shared_pod(entry):
+                # The pod that serves several models answers and no longer lists this one: it started again, and
+                # a shared pod starts empty. The model is loaded on it again.
+                entry._last_available_at = None
+                llm_lifecycle.load_again_shared(model_id)
             elif matched_backend_id is None and entry.state == ModelState.available:
                 # Grace period: don't downgrade if model was recently available.
                 # This prevents state flapping from transient probe failures.
@@ -603,6 +608,23 @@ class LLMModelRegistry:
                     backend_id=backend.id,
                     tier=_tier_of(backend.type),
                 )
+
+    @staticmethod
+    def _lost_on_shared_pod(entry: ModelEntry) -> bool:
+        """The model's backend is a node's pod that serves several models through its own routes, and discovery
+        finds that pod healthy without the model."""
+        from app.services.llm_backend_discovery import llm_backend_discovery
+        from app.services.llm_backend_types import DRIVER_SHARED_POD
+        from app.services.llm_lifecycle import parse_backend_id
+
+        if not entry.backend_id:
+            return False
+        backend_type, _ = parse_backend_id(entry.backend_id)
+        described = llm_backend_types.get(backend_type)
+        if described is None or described.driver != DRIVER_SHARED_POD:
+            return False
+        backend = llm_backend_discovery.get_backend(entry.backend_id)
+        return backend is not None and backend.status == "healthy" and entry.id not in backend.models
 
     def _sync_gpu_allocation(self, model_id, backend_id, gpu_tracker, lifecycle):
         from app.services.llm_lifecycle import is_shared_backend_id, parse_backend_id
