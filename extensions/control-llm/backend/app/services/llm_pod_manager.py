@@ -40,6 +40,8 @@ _SLUG_MAX = 40
 # The memory-backed /dev/shm of a pod on several GPUs.
 SHM_VOLUME = "dshm"
 SHM_SIZE = "2Gi"
+# The volume the GPU memory limit's library is copied into
+GPU_LIMIT_VOLUME = "gpu-limit"
 
 
 def model_slug(model_id: str) -> str:
@@ -309,6 +311,7 @@ class LLMPodManager:
         wait_ready: bool = True,
         gpu_ids: Optional[List[str]] = None,
         hold_id: Optional[str] = None,
+        gpu_limit: Optional[dict] = None,
     ) -> Tuple[bool, Optional[ManagedPod]]:
         """Ensure a pod is running for this backend on the given node.
 
@@ -396,6 +399,7 @@ class LLMPodManager:
                 model_id,
                 gpu_ids,
                 hold_id,
+                gpu_limit,
             )
             if not success:
                 return False, None
@@ -427,6 +431,7 @@ class LLMPodManager:
         model_id: Optional[str] = None,
         gpu_ids: Optional[List[str]] = None,
         hold_id: Optional[str] = None,
+        gpu_limit: Optional[dict] = None,
     ) -> bool:
         """Create a single-replica Deployment targeting a specific node.
 
@@ -536,6 +541,24 @@ class LLMPodManager:
                     kept = [e for e in (container.env or []) if e.name != "NVIDIA_VISIBLE_DEVICES"]
                     kept.append(client.V1EnvVar(name="NVIDIA_VISIBLE_DEVICES", value=",".join(gpu_ids)))
                     container.env = kept
+
+            if gpu_limit:
+                # The pod keeps to the GPU memory its hold was given: an init container copies the limit's library
+                # into a volume the containers load it from (the Scheduler's app/services/gpu_limit.py)
+                volumes = list(pod_template.spec.volumes or [])
+                volumes.append(client.V1Volume(name=GPU_LIMIT_VOLUME, empty_dir=client.V1EmptyDirVolumeSource()))
+                pod_template.spec.volumes = volumes
+                mount = client.V1VolumeMount(name=GPU_LIMIT_VOLUME, mount_path=gpu_limit["mount_path"])
+                init = list(pod_template.spec.init_containers or [])
+                init.append(client.V1Container(
+                    name="gpu-limit", image=gpu_limit["image"], command=gpu_limit["command"], volume_mounts=[mount],
+                    resources=client.V1ResourceRequirements(limits={"cpu": "100m", "memory": "64Mi"}),
+                ))
+                pod_template.spec.init_containers = init
+                for container in pod_template.spec.containers:
+                    container.volume_mounts = list(container.volume_mounts or []) + [mount]
+                    kept = [e for e in (container.env or []) if e.name not in gpu_limit["env"]]
+                    container.env = kept + [client.V1EnvVar(name=k, value=v) for k, v in gpu_limit["env"].items()]
 
             # Tensor-parallel ranks exchange their inputs through /dev/shm,
             # which a pod gets at 64 MiB; vLLM needs more for two ranks and

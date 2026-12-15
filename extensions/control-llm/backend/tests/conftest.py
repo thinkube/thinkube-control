@@ -150,6 +150,12 @@ def holds(monkeypatch):
     async def release(hold_id):
         seen.released.append(hold_id)
 
+    async def gpu_limit(hold_id):
+        return seen.limit
+
+    seen.limit = None
+    monkeypatch.setattr(gpu_holds, "gpu_limit", gpu_limit)
+
     monkeypatch.setattr(gpu_holds, "ask", ask)
     monkeypatch.setattr(gpu_holds, "granted", granted)
     monkeypatch.setattr(gpu_holds, "get", get)

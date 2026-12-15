@@ -38,10 +38,11 @@ def world(monkeypatch):
         release_allocation=released.append,
         memory_type=lambda node: "uma" if node == "tkspark" else "discrete"))
     monkeypatch.setattr(reg, "llm_model_registry", registry)
-    made, deleted, given_up = [], [], []
+    made, deleted, given_up, given = [], [], [], []
 
     async def ensure_pod(backend_type, node, **kwargs):
         made.append((node, kwargs["gpu_ids"], kwargs["hold_id"]))
+        given.append(kwargs)
         return True, None
 
     async def delete_pod(backend_type, node, model_id=None):
@@ -57,13 +58,15 @@ def world(monkeypatch):
     monkeypatch.setattr(pods, "llm_pod_manager", SimpleNamespace(ensure_pod=ensure_pod, delete_pod=delete_pod,
                                                                 give_up=give_up))
     return SimpleNamespace(registry=registry, entry=entry, made=made, deleted=deleted, given_up=given_up,
-                           released=released, state=state)
+                           released=released, state=state, given=given)
 
 
-def load(estimated=3.0, node="tkamd2", gpus=1, engine_gb=None):
+def load(estimated=3.0, node="tkamd2", gpus=1, engine_gb=None, share=None):
     payload = {"model_id": MODEL, "task": "feature-extraction"}
     if engine_gb is not None:
         payload["engine_gb"] = engine_gb
+    if share is not None:
+        payload["gpu_memory_utilization"] = share
     asyncio.run(LLMLifecycleManager()._load_performance_background(MODEL, "vllm", node, gpus, payload, estimated))
 
 
@@ -432,3 +435,22 @@ def test_a_served_model_has_the_priority_a_person_set_at_the_scheduler(monkeypat
 
     monkeypatch.setattr(gpu_holds, "_call", call)
     assert asyncio.run(gpu_holds.priority()) == 3 and asked == [("GET", "/priorities")]
+
+
+# A server that takes a share is held for its share over LIMITED_SHARE: its pod keeps to the hold's memory, inside
+# which the server takes LIMITED_SHARE, the memory it was planned to take of the whole GPU; the pod is given the
+# hold's limit.
+def test_a_server_that_takes_a_share_keeps_it_inside_its_pods_limit(world, holds, monkeypatch):
+    import app.services.llm_gpu_tracker as trk
+
+    monkeypatch.setattr(trk.llm_gpu_tracker, "is_uma", lambda node: node == "tkspark", raising=False)
+    holds.limit = {"image": "scheduler", "command": ["cp"], "mount_path": "/l", "env": {"LD_PRELOAD": "/l/x"}}
+    load(estimated=4.0, node="tkamd2", gpus=2, engine_gb=28.8, share=0.6)
+    assert holds.asked[-1]["gpu_memory_gb"] == 16.0
+    env = world.given[-1]["model_env"]
+    assert env["VLLM_GPU_MEMORY_UTILIZATION"] == "0.9"
+    assert world.given[-1]["gpu_limit"] == holds.limit
+
+    load(estimated=4.0, node="tkspark", gpus=1, engine_gb=24.34, share=0.2)
+    assert holds.asked[-1]["gpu_memory_gb"] == 27.04
+    assert world.given[-1]["model_env"]["VLLM_GPU_MEMORY_UTILIZATION"] == "0.9"

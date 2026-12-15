@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api import jobs
 from app.db.session import get_db
 from app.models.jobs import HOLD, JOB, OPEN, Job, NodeLimit
-from app.services import nodes, priorities
+from app.services import gpu_limit, nodes, priorities
 
 router = APIRouter(prefix="/internal/scheduler", include_in_schema=False)
 
@@ -60,6 +60,13 @@ async def list_open_jobs(owner: str, db: Session = Depends(get_db)):
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str, db: Session = Depends(get_db)):
     return jobs._job(db, job_id).to_dict()
+
+
+@router.get("/jobs/{job_id}/gpu-limit")
+async def gpu_limit_of(job_id: str, db: Session = Depends(get_db)):
+    """What a pod on the hold's GPUs adds to keep to the memory the hold was given (app/services/gpu_limit.py):
+    {"limit": null} for a hold of whole GPUs."""
+    return {"limit": gpu_limit.settings(jobs._job(db, job_id).gpu_memory_gb)}
 
 
 @router.post("/jobs/{job_id}/stop")

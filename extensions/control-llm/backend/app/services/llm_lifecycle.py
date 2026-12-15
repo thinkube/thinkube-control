@@ -15,6 +15,10 @@ from app.services.llm_backend_types import DRIVER_OLLAMA, DRIVER_SHARED_POD, SHA
 from app.services.llm_pod_manager import model_slug
 from app.core.config import settings
 
+# The share of its pod's GPU memory limit a server that takes a share (gpu_memory_share) is given; the rest of the
+# limit holds the CUDA context and the other memory the server does not count in its share
+LIMITED_SHARE = 0.9
+
 logger = logging.getLogger(__name__)
 
 MLFLOW_ARTIFACT_BASE = "/mlflow-models/artifacts"
@@ -1084,11 +1088,21 @@ class LLMLifecycleManager:
 
             self._awaiting_gpus.add(model_id)
             try:
+                per_gpu, beside = self._hold_memory(node, gpu_count, estimated_memory, payload.get("engine_gb"))
+                share = payload.get("engine_gb") and payload.get("gpu_memory_utilization") is not None
+                if share:
+                    # The pod keeps to its hold's memory (gpu_holds.gpu_limit), and inside it the GPU's memory is
+                    # that limit: the server takes LIMITED_SHARE of it, the share it was planned to take of the
+                    # whole GPU, and the rest of the limit is room for what the server does not count
+                    per_gpu = round(per_gpu / LIMITED_SHARE, 2)
+                    from app.services.llm_gpu_tracker import llm_gpu_tracker
+
+                    engine_per_gpu = payload["engine_gb"] / (1 if llm_gpu_tracker.is_uma(node) else gpu_count)
+                    model_env["VLLM_GPU_MEMORY_UTILIZATION"] = str(round(engine_per_gpu / per_gpu, 3))
                 try:
-                    hold = await gpu_holds.ask(model_id, node, gpu_count,
-                                               *self._hold_memory(node, gpu_count, estimated_memory,
-                                                                  payload.get("engine_gb")))
+                    hold = await gpu_holds.ask(model_id, node, gpu_count, per_gpu, beside)
                     gpu_ids = await gpu_holds.granted(hold["id"])
+                    limit = await gpu_holds.gpu_limit(hold["id"])
                 except gpu_holds.HoldError as e:
                     llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
                     return
@@ -1098,7 +1112,7 @@ class LLMLifecycleManager:
                     model_id=model_id,
                     mem_limit_gb=payload.get("pod_mem_limit_gb"),
                     wait_ready=False,
-                    gpu_ids=gpu_ids, hold_id=hold["id"],
+                    gpu_ids=gpu_ids, hold_id=hold["id"], gpu_limit=limit,
                 )
             finally:
                 self._awaiting_gpus.discard(model_id)

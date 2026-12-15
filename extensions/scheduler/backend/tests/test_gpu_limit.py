@@ -1,0 +1,25 @@
+# Copyright Alejandro Martínez Corriá and the Thinkube contributors
+# SPDX-License-Identifier: MIT
+
+"""A pod on a hold of part of a GPU's memory is given the GPU memory limit of that part; a hold of whole GPUs
+is given none."""
+
+from app.services import gpu_limit
+
+IMAGE = "registry.thinkube.com/thinkube/scheduler-backend:abc"
+
+
+def test_a_hold_of_part_of_a_gpu_gives_its_memory_as_the_limit(monkeypatch):
+    monkeypatch.setattr(gpu_limit, "_image", IMAGE)
+    found = gpu_limit.settings(24.5)
+    assert found["image"] == IMAGE
+    assert found["command"] == ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"]
+    assert found["mount_path"] == "/thinkube-gpu-limit"
+    assert found["env"]["LD_PRELOAD"] == "/thinkube-gpu-limit/libvgpu.so"
+    assert found["env"]["CUDA_DEVICE_MEMORY_LIMIT"] == "25088m"
+    assert found["env"]["CUDA_DEVICE_MEMORY_SHARED_CACHE"] == "/thinkube-gpu-limit/memory.cache"
+
+
+def test_a_hold_of_whole_gpus_gives_no_limit():
+    assert gpu_limit.settings(None) is None
+    assert gpu_limit.settings(0) is None

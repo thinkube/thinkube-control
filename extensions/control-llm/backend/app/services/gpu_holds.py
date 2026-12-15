@@ -87,6 +87,13 @@ async def get(hold_id: str) -> Dict[str, Any]:
     return await _call("GET", f"/jobs/{hold_id}", f"read the hold {hold_id}")
 
 
+async def gpu_limit(hold_id: str) -> Optional[Dict[str, Any]]:
+    """What the hold's pod adds to keep to the hold's GPU memory (the Scheduler's app/services/gpu_limit.py): an
+    init container (image, command) that copies the limit's library into a volume at mount_path, and the env of
+    the pod's containers. None for a hold of whole GPUs."""
+    return (await _call("GET", f"/jobs/{hold_id}/gpu-limit", f"read the GPU memory limit of the hold {hold_id}"))["limit"]
+
+
 async def end(hold_id: str) -> None:
     """End a hold: its pod is gone, or will not be started."""
     found = await get(hold_id)
