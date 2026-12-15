@@ -883,6 +883,34 @@ class LLMPodManager:
             logger.warning(f"Pod status check failed for {backend_type}/{node_name}: {e}")
             return "unknown", str(e)
 
+    def engine_restarts(self, backend_type: str, node_name: str, model_id: str) -> tuple:
+        """(how many times the containers of a one-model pod were started again, how the last one stopped), or
+        (None, reason) when the pod cannot be read. A container is started again when its engine exits or its
+        liveness probe fails."""
+        try:
+            from kubernetes import client, config as k8s_config
+
+            try:
+                k8s_config.load_incluster_config()
+            except k8s_config.ConfigException:
+                k8s_config.load_kube_config()
+            pods = client.CoreV1Api().list_namespaced_pod(
+                self._get_namespace(backend_type), label_selector=self._pod_selector(backend_type, node_name, model_id)
+            )
+        except Exception as e:
+            return None, str(e)
+        count, detail = 0, ""
+        for pod in pods.items:
+            for cs in pod.status.container_statuses or []:
+                count += cs.restart_count or 0
+                t = cs.last_state.terminated if cs.last_state else None
+                if t is not None:
+                    detail = f"stopped at {t.finished_at:%H:%M:%S} UTC ({t.reason}, exit {t.exit_code})" if t.finished_at \
+                        else f"stopped ({t.reason}, exit {t.exit_code})"
+                    if t.message:
+                        detail += f": {t.message.strip()}"
+        return count, detail
+
     def scale_to_zero(self, backend_type: str, node_name: str, model_id: Optional[str] = None) -> bool:
         """Scale a gateway-managed node deployment to 0, freeing its slot/budget.
 

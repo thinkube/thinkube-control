@@ -104,3 +104,39 @@ def test_a_load_is_timed_from_its_own_start():
     entry._loading_since = stamp
     registry.update_model_state(MODEL, ModelState.loading, "vllm-tkspark/m")
     assert entry._loading_since is stamp
+
+
+def test_a_model_whose_engine_stopped_is_taken_down_at_once_with_the_reason(world, monkeypatch):
+    """A pod whose engine exited (its container started again and is not ready) no longer serves the model;
+    the grace period for a missed probe does not keep it available."""
+    world.entry._last_available_at = None
+    import app.services.llm_pod_manager as pods
+
+    monkeypatch.setattr(pods.llm_pod_manager, "check_pod_status",
+                        lambda t, n, m=None: ("failed", "Restarted after it stopped: exit 0"))
+    world.registry._reconcile_states()
+    assert world.entry.state == ModelState.deployable
+    assert world.entry.last_error == "The engine stopped on tkspark: Restarted after it stopped: exit 0"
+    assert world.scaled == [("vllm", "tkspark", MODEL)]
+
+
+def test_a_model_taken_down_after_the_grace_period_says_why(world):
+    world.state["pod"] = "progressing"
+    world.registry._reconcile_states()
+    assert world.entry.last_error == "The engine on tkspark did not answer for 120 s and its pod is progressing"
+
+
+def test_an_engine_started_again_since_the_model_became_available_is_noted(monkeypatch):
+    import app.services.llm_pod_manager as pods
+
+    restarts = {"count": 0}
+    monkeypatch.setattr(pods, "llm_pod_manager", SimpleNamespace(
+        engine_restarts=lambda t, n, m: (restarts["count"], "stopped at 19:50:24 UTC (Completed, exit 0)")))
+    entry = ModelEntry(id=MODEL, name="35B", server_type=["vllm"], serving_name=MODEL, state=ModelState.available,
+                       backend_id="vllm-tkspark/nvidia-qwen3-6-35b-a3b-nvfp4")
+    LLMModelRegistry._note_engine_restarts(MODEL, entry)
+    assert entry.last_error is None
+    restarts["count"] = 1
+    LLMModelRegistry._note_engine_restarts(MODEL, entry)
+    assert entry.last_error == ("The engine stopped and its pod started it again, 1 time(s) since the model became "
+                                "available; the last stopped at 19:50:24 UTC (Completed, exit 0)")

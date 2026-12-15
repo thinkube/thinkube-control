@@ -515,6 +515,8 @@ class LLMModelRegistry:
                 entry.state = ModelState.available
                 entry.backend_id = matched_backend_id
                 entry._loading_since = None
+                entry._restarts_at_load = None
+                self._note_engine_restarts(model_id, entry)
                 self._sync_gpu_allocation(
                     model_id, matched_backend_id,
                     llm_gpu_tracker, llm_lifecycle,
@@ -527,49 +529,51 @@ class LLMModelRegistry:
                     model_id, matched_backend_id,
                     llm_gpu_tracker, llm_lifecycle,
                 )
+                self._note_engine_restarts(model_id, entry)
             elif matched_backend_id is None and entry.state == ModelState.available and self._lost_on_shared_pod(entry):
                 # The pod that serves several models answers and no longer lists this one: it started again, and
                 # a shared pod starts empty. The model is loaded on it again.
                 entry._last_available_at = None
                 llm_lifecycle.load_again_shared(model_id)
             elif matched_backend_id is None and entry.state == ModelState.available:
+                from datetime import datetime, timedelta
+                backend_type, node = parse_backend_id(entry.backend_id or "")
+                # A backend type no longer installed has no pod to ask or
+                # scale; the model is only marked deployable.
+                described = llm_backend_types.get(backend_type)
+                one_model_pod = described is not None and not described.shared and node
+                # A one-model pod whose engine exited (its container started again
+                # and is not ready, or crash-looping) no longer serves the model:
+                # it is taken down at once, with the pod's reason.
+                pod_status, pod_detail = (
+                    llm_pod_manager.check_pod_status(backend_type, node, model_id)
+                    if one_model_pod else (None, "")
+                )
+                if pod_status == "failed":
+                    self._take_down(model_id, entry, backend_type, node, one_model_pod,
+                                    f"The engine stopped on {node}: {pod_detail}")
+                    continue
                 # Grace period: don't downgrade if model was recently available.
                 # This prevents state flapping from transient probe failures.
-                from datetime import datetime, timedelta
                 last_avail = getattr(entry, '_last_available_at', None)
                 if last_avail is None:
                     entry._last_available_at = datetime.utcnow()
                 elif datetime.utcnow() - last_avail > timedelta(seconds=120):
-                    backend_type, node = parse_backend_id(entry.backend_id or "")
-                    # A backend type no longer installed has no pod to ask or
-                    # scale; the model is only marked deployable.
-                    described = llm_backend_types.get(backend_type)
-                    one_model_pod = described is not None and not described.shared and node
-                    # Discovery alone does not take a one-model pod down: the
-                    # pod is asked first. A pod that is still ready, or whose
-                    # state cannot be read, keeps the model and is checked again
-                    # after another grace period; a dead engine makes the pod
-                    # not ready through its /health probe.
-                    if one_model_pod:
-                        pod_status, pod_detail = llm_pod_manager.check_pod_status(
-                            backend_type, node, model_id
+                    # Discovery alone does not take a one-model pod down: a pod that
+                    # is still ready, or whose state cannot be read, keeps the model
+                    # and is checked again after another grace period.
+                    if one_model_pod and pod_status in ("ready", "unknown"):
+                        entry._last_available_at = None
+                        logger.warning(
+                            f"Model {model_id} not seen by discovery for 120s, but its pod "
+                            f"is {pod_status} {pod_detail}; kept available"
                         )
-                        if pod_status in ("ready", "unknown"):
-                            entry._last_available_at = None
-                            logger.warning(
-                                f"Model {model_id} not seen by discovery for 120s, but its pod "
-                                f"is {pod_status} {pod_detail}; kept available"
-                            )
-                            continue
-                    entry.state = ModelState.deployable
-                    entry.backend_id = None
-                    entry._last_available_at = None
-                    llm_gpu_tracker.release_allocation(model_id)
-                    # Reclaim this model's deployment to free its slot. Not a
-                    # shared backend: its one pod hosts many models.
-                    if one_model_pod:
-                        llm_pod_manager.scale_to_zero(backend_type, node, model_id)
-                    logger.info(f"Model {model_id} downgraded to deployable after 120s grace period")
+                        continue
+                    self._take_down(
+                        model_id, entry, backend_type, node, one_model_pod,
+                        f"The engine on {node} did not answer for 120 s and its pod is {pod_status}"
+                        if one_model_pod else f"Its backend {entry.backend_id} did not list it for 120 s",
+                    )
             elif (
                 matched_backend_id is None
                 and entry.state == ModelState.loading
@@ -656,6 +660,45 @@ class LLMModelRegistry:
                     backend_id=backend.id,
                     tier=_tier_of(backend.type),
                 )
+
+    @staticmethod
+    def _take_down(model_id: str, entry: ModelEntry, backend_type: str, node: Optional[str], one_model_pod: bool,
+                   reason: str):
+        """A served model whose engine no longer serves it: deployable, with the reason as its last_error, its
+        booking released, and its one-model pod scaled to zero (a shared backend's pod hosts other models)."""
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        entry.state = ModelState.deployable
+        entry.backend_id = None
+        entry.last_error = reason
+        entry._last_available_at = None
+        llm_gpu_tracker.release_allocation(model_id)
+        if one_model_pod:
+            llm_pod_manager.scale_to_zero(backend_type, node, model_id)
+        logger.warning(f"Model {model_id} taken down: {reason}")
+
+    @staticmethod
+    def _note_engine_restarts(model_id: str, entry: ModelEntry):
+        """A served model's one-model pod whose engine stopped and was started again since the model became
+        available says so in last_error: it serves again, and the cause may stop it again."""
+        from app.services.llm_lifecycle import parse_backend_id
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        backend_type, node = parse_backend_id(entry.backend_id or "")
+        described = llm_backend_types.get(backend_type)
+        if described is None or described.shared or not node:
+            return
+        count, detail = llm_pod_manager.engine_restarts(backend_type, node, model_id)
+        if count is None:
+            return
+        if getattr(entry, "_restarts_at_load", None) is None:
+            entry._restarts_at_load = count
+            return
+        since = count - entry._restarts_at_load
+        if since > 0:
+            entry.last_error = (f"The engine stopped and its pod started it again, {since} time(s) since the model "
+                                f"became available; the last {detail}")
 
     @staticmethod
     def _lost_on_shared_pod(entry: ModelEntry) -> bool:

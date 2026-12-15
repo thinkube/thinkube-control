@@ -63,7 +63,8 @@ def world(monkeypatch):
 
     monkeypatch.setattr(pods, "llm_pod_manager", SimpleNamespace(
         delete_pod=delete_pod, check_pod_status=lambda t, n, m=None: ("progressing", ""),
-        scale_to_zero=lambda t, n, m=None: None, gpu_slots_of=lambda t, n, m=None: 1))
+        scale_to_zero=lambda t, n, m=None: None, gpu_slots_of=lambda t, n, m=None: 1,
+        engine_restarts=lambda t, n, m: (0, "")))
     return SimpleNamespace(registry=registry, entry=entry, deleted=deleted, released=released, listed=listed,
                            awaiting=awaiting, pods=pods)
 
