@@ -104,6 +104,19 @@ OVERRIDE_FIELDS = ("attention", "liger", "padding_free", "fused_lora", "compile_
 JOB_FIELDS = ("eval_every", "gpus")
 # The largest share of the training split a run may hold out to evaluate on (Meep²'s eval_share)
 MAX_HOLDOUT = 0.5
+# The longest job name the Scheduler takes (its POST /jobs)
+SCHEDULER_NAME_LENGTH = 120
+# What each kind of a run's Scheduler jobs does, as its name says it
+JOB_KINDS = ("preprocess", "revise", "plan", "train", "GGUF export", "NVFP4 export")
+
+
+def job_name(run_name: str, kind: str) -> str:
+    """The name of one of the run's Scheduler jobs."""
+    return f"Forge {run_name}: {kind}"
+
+
+# The longest run name whose every job name the Scheduler takes
+MAX_NAME_LENGTH = SCHEDULER_NAME_LENGTH - max(len(job_name("", kind)) for kind in JOB_KINDS)
 
 
 def task_of(dataset_format: str) -> str:
@@ -563,7 +576,7 @@ def job_request(run: Run, base: Optional[Dict[str, Any]], mode: str, choices: Di
     request = {
         # The Scheduler's job (app/services/scheduled.py): a training goes on from its last checkpoint when it
         # is stopped for work of a higher priority and its turn comes again; the other jobs start over
-        "name": f"Forge {run.name}: {mode}",
+        "name": job_name(run.name, mode),
         "priority": run.priority,
         "resumable": mode == "train",
         "notebook": notebook(),
@@ -644,7 +657,7 @@ def export_request(run: Run, base: Dict[str, Any], quantization: str, node: str)
     if quantization not in GGUF_QUANTIZATIONS:
         raise ValueError(f"a GGUF export is one of {list(GGUF_QUANTIZATIONS)}")
     return {
-        "name": f"Forge {run.name}: GGUF export",
+        "name": job_name(run.name, "GGUF export"),
         "priority": run.priority,
         "notebook": notebook(KERNEL, EXPORT_SCRIPT),
         "parameters": {
@@ -682,7 +695,7 @@ def nvfp4_request(run: Run, base: Dict[str, Any], node: str, calibration_rows: i
     split it trained on, and publishes it: one GPU of the node, the memory of the base model's 16-bit
     weights and a fixed extra, as a plan job asks."""
     return {
-        "name": f"Forge {run.name}: NVFP4 export",
+        "name": job_name(run.name, "NVFP4 export"),
         "priority": run.priority,
         "notebook": notebook(NVFP4_KERNEL, NVFP4_SCRIPT),
         "parameters": {

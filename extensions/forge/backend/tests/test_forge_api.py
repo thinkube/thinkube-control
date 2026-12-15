@@ -10,7 +10,7 @@ import pytest
 
 from app.core.security import get_current_user
 from app.models.forge import Run, WorkerCredential
-from app.services import control, datasets, mlflow, runfiles, scheduled, worker
+from app.services import control, datasets, mlflow, runfiles, runs, scheduled, worker
 
 MODELS = [
     {"id": "BSC-LT/salamandraTA-2b-instruct", "name": "SalamandraTA 2B", "params_b": 2.25, "context_length": 8192,
@@ -217,6 +217,13 @@ def test_a_second_run_with_the_same_model_name_is_refused(api):
     assert api.post("/api/v1/runs", json=RUN).status_code == 200
     r = api.post("/api/v1/runs", json=RUN)
     assert r.status_code == 409 and "forge/greeter" in r.json()["detail"]
+
+
+def test_a_run_name_too_long_for_its_jobs_names_is_refused_when_the_run_is_created(api):
+    longest = "n" * runs.MAX_NAME_LENGTH
+    assert len(runs.job_name(longest, "NVFP4 export")) == runs.SCHEDULER_NAME_LENGTH
+    assert api.post("/api/v1/runs", json={**RUN, "name": longest + "n"}).status_code == 422
+    assert api.post("/api/v1/runs", json={**RUN, "name": longest}).status_code == 200
 
 
 def test_a_model_that_is_not_trainable_is_refused(api):

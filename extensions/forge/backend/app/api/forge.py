@@ -198,7 +198,7 @@ async def _milestones(token: str, wanted: Optional[Milestones], task: str = "sft
 class NewRun(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    name: str = Field(..., min_length=1, max_length=120)
+    name: str = Field(..., min_length=1, max_length=runs.MAX_NAME_LENGTH)
     tags: Dict[str, str] = Field(default_factory=dict, description="names and values that link the run with what it "
                                                                    "is for, such as an experiment or a claim")
     dataset_id: str
