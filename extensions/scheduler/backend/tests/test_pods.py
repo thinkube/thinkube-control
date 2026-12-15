@@ -57,3 +57,23 @@ def test_a_job_without_a_gpu_sees_none_whatever_its_image_says():
     env = {e["name"]: e["value"] for e in spec["containers"][0]["env"]}
     assert env["NVIDIA_VISIBLE_DEVICES"] == "void"
     assert "runtimeClassName" not in spec and "workingDir" not in spec["containers"][0]
+
+
+def test_a_job_on_part_of_a_gpu_keeps_to_its_memory(monkeypatch):
+    from app.services import gpu_limit
+
+    monkeypatch.setattr(gpu_limit, "_image", "registry.test.com/thinkube/scheduler-backend:abc")
+    spec = pods.manifest(job(gpus=1, gpu_memory_gb=12.0), 1, ["GPU-a"])["spec"]["template"]["spec"]
+    init = spec["initContainers"][0]
+    assert (init["image"], init["command"]) == ("registry.test.com/thinkube/scheduler-backend:abc",
+                                                ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"])
+    env = {e["name"]: e["value"] for e in spec["containers"][0]["env"]}
+    assert env["CUDA_DEVICE_MEMORY_LIMIT"] == "12288m"
+    assert env["LD_PRELOAD"] == "/thinkube-gpu-limit/libvgpu.so"
+    assert {"name": "gpu-limit", "mountPath": "/thinkube-gpu-limit"} in spec["containers"][0]["volumeMounts"]
+
+
+def test_a_job_on_whole_gpus_has_no_limit():
+    spec = pods.manifest(job(), 1, ["GPU-a", "GPU-b"])["spec"]["template"]["spec"]
+    assert "initContainers" not in spec
+    assert "LD_PRELOAD" not in {e["name"] for e in spec["containers"][0]["env"]}

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from app.core.config import settings
 from app.models.jobs import HOLD_LABEL, Job
+from app.services import gpu_limit
 
 # The label that names the scheduler's job a Kubernetes job belongs to
 JOB_LABEL = "scheduler.thinkube.io/job"
@@ -95,6 +96,17 @@ def manifest(job: Job, start: int, gpu_ids: List[str]) -> Dict[str, Any]:
     }
     if gpu_ids:
         spec["runtimeClassName"] = GPU_RUNTIME_CLASS
+        limit = gpu_limit.settings(job.gpu_memory_gb)
+        if limit:
+            # The job keeps to the GPU memory it was given (gpu_limit.py)
+            mount = {"name": "gpu-limit", "mountPath": limit["mount_path"]}
+            volumes.append({"name": "gpu-limit", "emptyDir": {}})
+            mounts.append(mount)
+            env.extend({"name": k, "value": v} for k, v in limit["env"].items())
+            spec["initContainers"] = [{
+                "name": "gpu-limit", "image": limit["image"], "command": limit["command"], "volumeMounts": [mount],
+                "resources": {"limits": {"cpu": "100m", "memory": "64Mi"}},
+            }]
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
