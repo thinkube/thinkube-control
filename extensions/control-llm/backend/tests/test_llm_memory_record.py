@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: MIT
 
 """The memory a served model really took is kept per load setting, and a later load with that setting is planned
-from it, not from the estimate."""
+from it when it is more than the estimate."""
 
 from types import SimpleNamespace
 
@@ -53,7 +53,7 @@ def test_on_unified_memory_the_node_gives_the_gpu_memory_and_the_pods_peak():
     assert measured.pod_peak_gb == 9.0
 
 
-def test_a_load_with_a_measured_setting_is_planned_from_it(monkeypatch, record):
+def test_a_load_with_a_measured_setting_is_planned_from_it_when_it_is_more_than_the_estimate(monkeypatch, record):
     import app.services.llm_gpu_tracker as trk
 
     monkeypatch.setattr(trk, "llm_gpu_tracker", SimpleNamespace(memory_type=lambda node: "discrete"))
@@ -61,11 +61,24 @@ def test_a_load_with_a_measured_setting_is_planned_from_it(monkeypatch, record):
     observe(record, 6.5, 11.0)
     manager = LLMLifecycleManager()
     entry = SimpleNamespace(id=MODEL, calibration=None)
-    monkeypatch.setattr(manager, "_estimate_memory", lambda e, context=None, **k: 30.0)
+    monkeypatch.setattr(manager, "_estimate_memory", lambda e, context=None, **k: 5.0)
     assert manager._memory_plan(entry, 16384, "tkamd2", "llama-cpp") == (None, 6.5)
     # Another context, or no backend type, keeps the estimate
-    assert manager._memory_plan(entry, 32768, "tkamd2", "llama-cpp") == (None, 30.0)
-    assert manager._memory_plan(entry, 16384, "tkamd2") == (None, 30.0)
+    assert manager._memory_plan(entry, 32768, "tkamd2", "llama-cpp") == (None, 5.0)
+    assert manager._memory_plan(entry, 16384, "tkamd2") == (None, 5.0)
+
+
+def test_a_measurement_below_the_estimate_does_not_lower_the_plan(monkeypatch, record):
+    import app.services.llm_gpu_tracker as trk
+
+    # A server that loads its model at its first request, measured while idle
+    monkeypatch.setattr(trk, "llm_gpu_tracker", SimpleNamespace(memory_type=lambda node: "discrete"))
+    monkeypatch.setattr(llm_memory_record, "memory_record", record)
+    observe(record, 0.25, 1.0)
+    manager = LLMLifecycleManager()
+    entry = SimpleNamespace(id=MODEL, calibration=None)
+    monkeypatch.setattr(manager, "_estimate_memory", lambda e, context=None, **k: 3.4)
+    assert manager._memory_plan(entry, 16384, "tkamd2", "llama-cpp") == (None, 3.4)
 
 
 def test_the_registry_keeps_what_a_served_pod_takes(monkeypatch, record):

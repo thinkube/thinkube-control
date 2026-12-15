@@ -360,18 +360,22 @@ class LLMLifecycleManager:
         """``(vLLM share or None, node memory)`` in GiB for a load of the model.
 
         Calibrated models are sized from their calibration; a model without
-        one for the node's memory type, from what it took when it was served
-        with this setting before; else from the estimate from its size.
+        one for the node's memory type, from the estimate from its size, or
+        from what it took when it was served with this setting before when
+        that is more. A measurement never lowers the estimate: a server that
+        loads its model at its first request was measured idle, and the GPU
+        memory limit refuses the pod memory past its booking.
         """
         calibrated = self._calibrated_memory(entry, context, node) if context else None
         if calibrated:
             return calibrated
+        estimated = self._estimate_memory(entry, context)
         measured = self._measured(entry, backend_type, node, context) if context and backend_type else None
         if measured:
             from app.services.llm_gpu_tracker import llm_gpu_tracker
 
-            return None, measured.node_gb(llm_gpu_tracker.memory_type(node))
-        return None, self._estimate_memory(entry, context)
+            return None, max(estimated, measured.node_gb(llm_gpu_tracker.memory_type(node)))
+        return None, estimated
 
     @staticmethod
     def _measured(entry, backend_type: str, node: str, context: int):
@@ -963,18 +967,18 @@ class LLMLifecycleManager:
 
         # A calibration measured the model as it is served, drafter included.
         calibrated = self._calibrated_memory(entry, max_context_length, node)
-        # Else what the model took when it was served with this setting before (llm_memory_record)
+        # Else the estimate, or what the model took when it was served with this setting before
+        # (llm_memory_record) when that is more (_memory_plan)
         measured = None if calibrated else self._measured(entry, perf_type, node, max_context_length)
         if calibrated:
             share_gb, estimated_memory = calibrated
-        elif measured:
-            share_gb = None
-            estimated_memory = measured.node_gb(llm_gpu_tracker.memory_type(node))
         else:
             share_gb = None
             estimated_memory = self._estimate_memory(
                 entry, max_context_length, extra_weight_gb=drafter_gb
             )
+            if measured:
+                estimated_memory = max(estimated_memory, measured.node_gb(llm_gpu_tracker.memory_type(node)))
         host_cache = self._node_host_cache_gb(perf_type, node)
         estimated_memory = round(estimated_memory + host_cache, 2)
         # The caller's GPUs, on a node of discrete GPUs: the estimate does not

@@ -8,8 +8,8 @@ the pod's GPU memory (nvidia-smi's memory of its processes) and the peak of
 its pod's memory (its cgroup's memory.peak) from node-metrics, and keeps the
 largest seen for the model's load setting: the backend type, the node's
 memory type and the context. A later load with the same setting is planned
-from that figure, not from the estimate, and its pod's memory limit holds the
-peak.
+from that figure when it is more than the estimate, and its pod's memory limit
+holds the peak.
 
 On a node whose GPU shares the system's memory, the GPU memory of a process
 is not counted in its cgroup, so the node memory a load takes is the GPU
