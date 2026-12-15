@@ -451,6 +451,7 @@ def test_a_server_that_takes_a_share_keeps_it_inside_its_pods_limit(world, holds
     assert env["VLLM_GPU_MEMORY_UTILIZATION"] == "0.9"
     assert world.given[-1]["gpu_limit"] == holds.limit
 
+    # On the GB10 vLLM reads the system's memory as the GPU's: its share of the whole stays
     load(estimated=4.0, node="tkspark", gpus=1, engine_gb=24.34, share=0.2)
     assert holds.asked[-1]["gpu_memory_gb"] == 27.04
-    assert world.given[-1]["model_env"]["VLLM_GPU_MEMORY_UTILIZATION"] == "0.9"
+    assert world.given[-1]["model_env"]["VLLM_GPU_MEMORY_UTILIZATION"] == "0.2"

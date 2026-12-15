@@ -1091,14 +1091,17 @@ class LLMLifecycleManager:
                 per_gpu, beside = self._hold_memory(node, gpu_count, estimated_memory, payload.get("engine_gb"))
                 share = payload.get("engine_gb") and payload.get("gpu_memory_utilization") is not None
                 if share:
-                    # The pod keeps to its hold's memory (gpu_holds.gpu_limit), and inside it the GPU's memory is
-                    # that limit: the server takes LIMITED_SHARE of it, the share it was planned to take of the
-                    # whole GPU, and the rest of the limit is room for what the server does not count
-                    per_gpu = round(per_gpu / LIMITED_SHARE, 2)
+                    # The pod keeps to its hold's memory (gpu_holds.gpu_limit): the server's share is
+                    # LIMITED_SHARE of the limit, and the rest of the limit is room for what it does not count
                     from app.services.llm_gpu_tracker import llm_gpu_tracker
 
-                    engine_per_gpu = payload["engine_gb"] / (1 if llm_gpu_tracker.is_uma(node) else gpu_count)
-                    model_env["VLLM_GPU_MEMORY_UTILIZATION"] = str(round(engine_per_gpu / per_gpu, 3))
+                    per_gpu = round(per_gpu / LIMITED_SHARE, 2)
+                    if not llm_gpu_tracker.is_uma(node):
+                        # On a GPU of its own memory the server reads the limit as the GPU's memory, and its share
+                        # is of the limit. On a GPU that shares the system's memory vLLM reads the system's memory
+                        # (seen on the GB10), and the share planned of the whole stays.
+                        engine_per_gpu = payload["engine_gb"] / gpu_count
+                        model_env["VLLM_GPU_MEMORY_UTILIZATION"] = str(round(engine_per_gpu / per_gpu, 3))
                 try:
                     hold = await gpu_holds.ask(model_id, node, gpu_count, per_gpu, beside)
                     gpu_ids = await gpu_holds.granted(hold["id"])
