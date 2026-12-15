@@ -136,6 +136,40 @@ def test_a_part_on_the_vllm_engine_counts_its_engines_cache_and_work_once_with_i
         del MODELS["meep/linker"]
 
 
+def test_after_a_restart_the_parts_on_a_shared_pod_are_booked_as_their_loads_book_them(lifecycle, monkeypatch):
+    """The first part on a base the node books holds the base and its engine, on each GPU of the pod's hold."""
+    from app.services import gpu_holds
+    from app.services.llm_model_registry import LLMModelRegistry
+    from app.services.llm_pod_manager import llm_pod_manager
+
+    linker = NS(id="meep/linker", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 50,
+                base_weight_bytes=GIB // 2, base_engine_bytes=11 * GIB)
+    chat = NS(id="meep/chat", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 50,
+              base_weight_bytes=GIB // 2, base_engine_bytes=11 * GIB)
+    monkeypatch.setitem(MODELS, "meep/linker", linker)
+    monkeypatch.setitem(MODELS, "meep/chat", chat)
+    monkeypatch.setattr(llm_pod_manager, "shared_pod", lambda backend_type, node: (True, "hold-1"))
+    monkeypatch.setattr(gpu_holds, "get_sync", lambda hold_id: {"gpus": 2})
+    monkeypatch.setattr(llm_lifecycle, "is_shared_backend_id", lambda backend_id: True)
+    monkeypatch.setattr(llm_lifecycle, "parse_backend_id", lambda backend_id: ("heads", "tkamd2"))
+    booked = []
+
+    def record(model_id, backend_id, gb, node_name=None, slots=1):
+        booked.append((model_id, gb, slots))
+        llm_gpu_tracker._allocations.setdefault(node_name, []).append(
+            NS(model_id=model_id, backend_id=backend_id, estimated_memory_gb=gb))
+
+    tracker = NS(get_eviction_candidates=lambda: [], record_allocation=record)
+    registry = LLMModelRegistry.__new__(LLMModelRegistry)
+    registry._models = {"meep/linker": linker, "meep/chat": chat}
+    monkeypatch.setattr(lifecycle, "planned_memory_gb", lambda model_id: None)
+    for model_id in ("meep/linker", "meep/chat"):
+        registry._sync_gpu_allocation(model_id, "heads-tkamd2", tracker, lifecycle)
+    assert booked[0][0] == "meep/linker" and booked[0][2] == 2
+    assert booked[0][1] == pytest.approx(2 * (0.5 + 11 + 0.02 + 1.0), abs=0.2)
+    assert booked[1] == ("meep/chat", pytest.approx(2 * 0.02, abs=0.02), 2)
+
+
 def test_on_shared_memory_the_pods_limit_holds_the_base_files_it_loads(placing, monkeypatch):
     """A base held in 4 bits is still read from its 16-bit files, through the memory that is the GPU's there."""
     load, calls = placing

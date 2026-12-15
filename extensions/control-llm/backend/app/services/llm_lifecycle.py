@@ -621,6 +621,17 @@ class LLMLifecycleManager:
         engine_gb = (getattr(entry, "base_engine_bytes", None) or 0) / (1024 ** 3)
         return round(base_gb + engine_gb + own + 1.0, 1)
 
+    def booked_shared(self, entry, backend_type: str, node: str) -> tuple[float, int]:
+        """(GiB, GPUs) a model on a node's shared pod that this process did not load is booked for: its memory as
+        its load books it (_shared_memory: its base and engine with the first model on that base the node books),
+        once on each GPU of the pod's hold; a pod without a hold asked Kubernetes for one GPU."""
+        from app.services import gpu_holds
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        _, hold_id = llm_pod_manager.shared_pod(backend_type, node)
+        copies = gpu_holds.get_sync(hold_id)["gpus"] if hold_id else 1
+        return round(self._shared_memory(entry, node) * copies, 2), copies
+
     def _shared_loading_memory(self, entry, node: str) -> float:
         """What loading a model on a node's shared pod reads at its peak: _shared_memory, with its base's own weights
         (its files) in place of the bytes it is held in."""

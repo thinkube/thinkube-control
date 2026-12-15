@@ -683,6 +683,16 @@ class LLMModelRegistry:
         estimated = lifecycle.planned_memory_gb(model_id)
         backend_type, node_name = parse_backend_id(backend_id)
         slots = 1
+        if node_name and is_shared_backend_id(backend_id) and estimated is None and entry is not None:
+            # A model on a node's shared pod that this process did not load (the gateway started again since):
+            # booked as its load books it, or the pod's hold would shrink to the parts' own weights at the next load
+            from app.services import gpu_holds
+
+            try:
+                estimated, slots = lifecycle.booked_shared(entry, backend_type, node_name)
+            except (ValueError, gpu_holds.HoldError) as e:
+                logger.error(f"{model_id} on {backend_id} cannot be booked: {e}")
+                return
         if node_name and not is_shared_backend_id(backend_id):
             from app.services.llm_pod_manager import llm_pod_manager
             slots = llm_pod_manager.gpu_slots_of(backend_type, node_name, model_id)
