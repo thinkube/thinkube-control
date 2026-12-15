@@ -264,6 +264,7 @@ class LLMModelRegistry:
                 is_finetuned=entry.get("is_finetuned", False),
                 base_model=entry.get("base_model"),
                 base_weight_bytes=entry.get("base_weight_bytes"),
+                base_engine_bytes=entry.get("base_engine_bytes"),
                 state=initial_state,
                 backend_id=existing.backend_id if existing else None,
                 tier=existing.tier if existing else None,

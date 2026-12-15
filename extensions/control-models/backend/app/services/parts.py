@@ -142,6 +142,15 @@ class Mlflow:
 # biases) and a bf16 base are bfloat16
 NF4_BYTES, NF4_BLOCK, SCALE_BYTES, BF16_BYTES = 0.5, 64, 4, 2
 HELD_WEIGHTS = ("nf4", "bf16")
+# meepserve's vllm engine holds a base with, besides its weights, a cache of keys, values and extracted states: the
+# GiB a part's meepserve.json names ("kv_cache_gib"), else meepserve.vllm_engine.KV_CACHE_BYTES
+VLLM_KV_CACHE_BYTES = 7 * 2 ** 30
+# and its own work: the language model head vLLM keeps apart from the embeddings, a batch's activations and its CUDA
+# graphs
+VLLM_WORK_BYTES = 4 * 2 ** 30
+# The kinds whose parts run on the vllm engine when their meepserve.json names no engine (meepserve's kinds: a
+# generator runs on vllm alone, a choice part on causal unless it names vllm)
+VLLM_KINDS = ("generator",)
 
 
 def _tensors(folder: Path):
@@ -173,6 +182,21 @@ def held_bytes(folder: Path, weights: str) -> int:
         else:
             total += n * BF16_BYTES
     return int(total)
+
+
+def engine_bytes(contract: Dict[str, Any]) -> int:
+    """The bytes the part's engine takes on the heads pod besides its base's weights, once for the base: the vllm
+    engine's cache and work, 0 for the others."""
+    engine = contract.get("engine", "vllm" if contract.get("kind") in VLLM_KINDS else None)
+    if engine != "vllm":
+        return 0
+    cache = contract.get("kv_cache_gib")
+    if cache is None:
+        return VLLM_KV_CACHE_BYTES + VLLM_WORK_BYTES
+    if isinstance(cache, bool) or not isinstance(cache, (int, float)) or cache <= 0:
+        raise FinetunedModelError(f"{CONTRACT}: 'kv_cache_gib' is the vllm engine's cache in GiB, a number above 0",
+                                  422)
+    return int(cache * 2 ** 30) + VLLM_WORK_BYTES
 
 
 def write_part(mlflow: Mlflow, entry: Dict[str, Any], files: Dict[str, bytes], root: Path = MLFLOW_ROOT) -> Dict:

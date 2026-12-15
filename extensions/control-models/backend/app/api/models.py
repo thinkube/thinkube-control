@@ -376,6 +376,11 @@ async def register_part(
         if contract.get("weights") is not None:
             base_folder = await asyncio.to_thread(mlflow.latest_folder, parts.registered_name(entry["base_model"]))
             entry["base_weight_bytes"] = await asyncio.to_thread(parts.held_bytes, base_folder, contract["weights"])
+        # A part whose engine takes memory besides the base's weights (the vllm engine's cache and work) gives the
+        # gateway those bytes too: base_engine_bytes
+        engine = parts.engine_bytes(contract)
+        if engine:
+            entry["base_engine_bytes"] = engine
         written = await asyncio.to_thread(parts.write_part, mlflow, entry, contents)
     except (finetuned_models.FinetunedModelError, MlflowDeleteError) as e:
         raise HTTPException(status_code=getattr(e, "status", 502), detail=str(e))

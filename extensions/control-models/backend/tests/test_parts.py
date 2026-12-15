@@ -100,3 +100,20 @@ def test_the_base_is_sized_as_the_heads_backend_holds_it(tmp_path):
         parts.held_bytes(tmp_path, "fp8")
     with pytest.raises(parts.FinetunedModelError, match="no .safetensors"):
         parts.held_bytes(tmp_path / "missing", "nf4")
+
+
+def test_a_part_on_the_vllm_engine_gives_its_cache_and_work_besides_the_bases_weights():
+    from app.services import parts
+
+    gib = 2 ** 30
+    base = {"format": 1, "base": "google/gemma-4-E4B-it", "weights": "nf4"}
+    assert parts.engine_bytes({**base, "kind": "choice"}) == 0
+    assert parts.engine_bytes({**base, "kind": "choice", "engine": "causal"}) == 0
+    assert parts.engine_bytes({**base, "kind": "choice", "engine": "vllm"}) == 7 * gib + parts.VLLM_WORK_BYTES
+    # A generator runs on vllm alone, named or not
+    assert parts.engine_bytes({**base, "kind": "generator"}) == 7 * gib + parts.VLLM_WORK_BYTES
+    assert parts.engine_bytes({**base, "kind": "choice", "engine": "vllm", "kv_cache_gib": 2.5}) == (
+        int(2.5 * gib) + parts.VLLM_WORK_BYTES)
+    for wrong in (0, -1, True, "7"):
+        with pytest.raises(parts.FinetunedModelError, match="kv_cache_gib"):
+            parts.engine_bytes({**base, "kind": "choice", "engine": "vllm", "kv_cache_gib": wrong})

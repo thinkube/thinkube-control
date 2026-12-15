@@ -111,6 +111,23 @@ def test_a_part_whose_base_is_held_in_4_bits_counts_the_bytes_its_entry_gives(li
     assert lifecycle._shared_memory(held, "tkamd2") == pytest.approx(0.5 + 0.05 + 1.0, abs=0.1)
 
 
+def test_a_part_on_the_vllm_engine_counts_its_engines_cache_and_work_once_with_its_base(lifecycle):
+    first = NS(id="meep/linker", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 20,
+               base_weight_bytes=GIB // 2, base_engine_bytes=11 * GIB)
+    held = lifecycle._shared_memory(first, "tkamd2")
+    assert held == pytest.approx(0.5 + 11 + 0.05 + 1.0, abs=0.1)
+    llm_gpu_tracker._allocations["tkamd2"] = [NS(model_id="meep/linker", backend_id="heads-tkamd2",
+                                                  estimated_memory_gb=held)]
+    MODELS["meep/linker"] = first
+    try:
+        # A second part on the same base runs on the engine that holds it already
+        chat = NS(id="meep/chat", base_model="FacebookAI/xlm-roberta-large", weight_bytes=0,
+                  base_weight_bytes=GIB // 2, base_engine_bytes=11 * GIB)
+        assert lifecycle._shared_memory(chat, "tkamd2") == pytest.approx(0.0, abs=0.01)
+    finally:
+        del MODELS["meep/linker"]
+
+
 def test_on_shared_memory_the_pods_limit_holds_the_base_files_it_loads(placing, monkeypatch):
     """A base held in 4 bits is still read from its 16-bit files, through the memory that is the GPU's there."""
     load, calls = placing
