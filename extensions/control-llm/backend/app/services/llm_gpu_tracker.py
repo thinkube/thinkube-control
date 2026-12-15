@@ -647,8 +647,9 @@ class LLMGPUTracker:
         measured: bool = False,
     ) -> Tuple[bool, str]:
         """Whether the node's allocatable memory holds the model. An estimate from the model's size is checked
-        against the share the memory threshold leaves; a figure measured on the node (a calibration) already
-        holds the model's overhead and is checked against the whole allocatable memory."""
+        against the share the memory threshold leaves; a figure that already holds the model's overhead (a
+        calibration measured on the node, or a model on a shared pod, which keeps to it) is checked against the
+        whole allocatable memory."""
         if node_name:
             return await self._check_node(node_name, estimated_memory_gb, measured)
 

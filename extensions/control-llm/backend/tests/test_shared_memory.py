@@ -44,10 +44,11 @@ def placing(lifecycle, monkeypatch):
 
     from app.services.llm_pod_manager import llm_pod_manager
 
-    calls = {"deleted": [], "ensured": []}
+    calls = {"deleted": [], "ensured": [], "checked": []}
     MODELS["kubexlat/ja-seg"].state = "deployable"
 
-    async def can_load(estimated, node_name):
+    async def can_load(estimated, node_name, measured=False):
+        calls["checked"].append(measured)
         return True, "ok"
 
     async def sizing(node, target_gb, **_):
@@ -103,6 +104,13 @@ def test_a_shared_pod_that_serves_a_model_is_kept(placing):
     load(uma=False)
     assert calls["deleted"] == []
     assert calls["ensured"][0]["mem_limit_gb"] is None
+
+
+def test_a_shared_pods_model_is_checked_against_the_whole_allocatable_memory(placing):
+    """Its memory holds its work already and the pod keeps to it, so the threshold's spare share is not taken."""
+    load, calls = placing
+    load(uma=False)
+    assert calls["checked"] == [True]
 
 
 def test_a_part_whose_base_is_held_in_4_bits_counts_the_bytes_its_entry_gives(lifecycle):

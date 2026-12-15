@@ -727,7 +727,9 @@ class LLMLifecycleManager:
         except ValueError as e:
             return ModelLoadResponse(model_id=model_id, state=entry.state, message=str(e))
         estimated = round(estimated * copies, 2)
-        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node)
+        # The memory of a model on a shared pod holds its work already (_shared_memory), and the pod keeps to it (its
+        # hold's GPU limit): it is checked against the whole allocatable memory, as a measured figure is
+        can_load, reason = await llm_gpu_tracker.check_can_load(estimated, node_name=node, measured=True)
         if not can_load:
             return ModelLoadResponse(model_id=model_id, state=entry.state,
                                      message=f"Insufficient GPU resources on {node}: {reason}")
