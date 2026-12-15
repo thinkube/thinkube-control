@@ -60,6 +60,10 @@ class Hub:
     def __init__(self, model=None, errors=0):
         self.model = model
         self.errors = errors
+        self.activity = []
+
+    async def report_activity(self, name):
+        self.activity.append(name)
 
     async def server(self, name, include_stopped=False):
         if self.errors:
@@ -85,6 +89,22 @@ def test_a_slow_status_answer_does_not_end_the_run(monkeypatch, jobs):
 
     assert jobs.row["status"] == "completed"
     assert [u.get("status") for u in jobs.updates] == [None, "completed"]
+
+
+def test_a_running_job_tells_the_hub_its_server_is_in_use_so_the_idle_culler_leaves_it(monkeypatch, jobs):
+    hub = Hub(model={"ready": True})
+    monkeypatch.setattr(js, "hub", hub)
+    answers(
+        monkeypatch,
+        {"success": True, "status": "running", "completed_cells": 3, "total_cells": 9},
+        {"success": True, "status": "running", "completed_cells": 3, "total_cells": 9},
+        {"success": True, "status": "completed", "completed_cells": 9, "total_cells": 9},
+    )
+
+    asyncio.run(js._poll_job(JOB, "job-1", "exec-1"))
+
+    assert hub.activity == ["job-1", "job-1"]
+    assert jobs.row["status"] == "completed"
 
 
 def test_a_failed_status_call_on_a_server_the_hub_no_longer_lists_ends_the_run_as_lost(monkeypatch, jobs):

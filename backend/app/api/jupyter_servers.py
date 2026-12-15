@@ -612,7 +612,8 @@ async def _server_gone(server_name: str) -> bool:
 async def _poll_job(job_id: uuid.UUID, server_name: str, execution_id: str) -> None:
     """Follow a run until tk-notebook-mcp gives it a final status, or the Hub
     no longer lists its server. A status call that fails or is slow is not an
-    end: the next poll asks again."""
+    end: the next poll asks again. While its cells run, each poll tells the Hub
+    the server is in use, so the idle culler does not stop it."""
     while True:
         await asyncio.sleep(JOB_POLL_SECONDS)
         current = _read_job(job_id)
@@ -635,6 +636,11 @@ async def _poll_job(job_id: uuid.UUID, server_name: str, execution_id: str) -> N
         status = state.get("status")
         if status == "running":
             _update_job(job_id, **fields)
+            try:
+                await hub.report_activity(server_name)
+            except hub.HubError as e:
+                logger.warning("notebook job %s: the Hub did not take the activity of server %s, telling it again "
+                               "in %d s: %s", job_id, server_name, JOB_POLL_SECONDS, e)
             continue
         if status not in FINAL_RUN_STATES:
             logger.warning("notebook job %s: the status answer has no final status, asking again in %d s: %s",

@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import httpx
@@ -102,6 +103,15 @@ async def server(name: str, include_stopped: bool = False) -> Optional[Dict[str,
     """The Hub's model of one server, or None when it is not listed: when it
     does not exist, or, without include_stopped, when it is stopped."""
     return (await user(include_stopped)).get("servers", {}).get(name)
+
+
+async def report_activity(name: str) -> None:
+    """Tell the Hub that the named server is in use now. The Hub's idle culler
+    (cull.timeout) stops a server whose last activity is older than its timeout,
+    and a cell that prints nothing gives the server no activity of its own; the
+    Hub keeps the later of this time and the one the server reports."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    await request("POST", f"/users/{await username()}/activity", json={"servers": {name: {"last_activity": now}}})
 
 
 async def start_failure(name: str) -> Optional[str]:
