@@ -1707,23 +1707,25 @@ class LLMLifecycleManager:
         # same vLLM process for speculative decoding (its weights occupy memory too).
         return round(weight_gb + extra_weight_gb + kv_cache_gb + overhead_gb, 1)
 
+    # Bytes per weight of each quantization the catalogue names, matched in this order: NVFP4 before FP4,
+    # W4A16 (4-bit weights, 16-bit activations) before the 16-bit formats, the 32-bit formats before F16.
+    # Q4 and Q8 are GGUF's block formats with their scales; PQ2 packs two bits per weight.
+    BYTES_PER_WEIGHT = (
+        ("NVFP4", 0.5), ("FP4", 0.5), ("W4A16", 0.5), ("FP8", 1.0),
+        ("FP32", 4.0), ("F32", 4.0), ("BF16", 2.0), ("FP16", 2.0), ("F16", 2.0),
+        ("Q4", 0.56), ("Q8", 1.0), ("PQ2", 0.25), ("1.58", 0.2),
+    )
+
     def _estimate_weight_gb(self, params_b: float, quantization: Optional[str]) -> float:
+        """The weights' size from their count and their quantization (BF16 when the catalogue names none)."""
         quant = (quantization or "BF16").upper()
-        if "FP4" in quant or "NVFP4" in quant:
-            bpp = 0.5
-        elif "FP8" in quant:
-            bpp = 1.0
-        elif "BF16" in quant or "FP16" in quant or "F16" in quant:
-            bpp = 2.0
-        elif "Q4" in quant:
-            bpp = 0.56
-        elif "Q8" in quant:
-            bpp = 1.0
-        elif "1.58" in quant:
-            bpp = 0.2
-        else:
-            bpp = 1.0
-        return params_b * bpp
+        for name, bytes_per_weight in self.BYTES_PER_WEIGHT:
+            if name in quant:
+                return params_b * bytes_per_weight
+        raise ValueError(
+            f"the quantization {quantization!r} has no size per weight in the gateway (BYTES_PER_WEIGHT of "
+            f"llm_lifecycle.py); add it there, or give the model's weight_bytes in the catalogue"
+        )
 
     def _estimate_weight_from_size(self, entry) -> Optional[float]:
         size = entry.size or ""
