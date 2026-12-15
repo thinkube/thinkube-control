@@ -199,8 +199,8 @@ class LLMPodManager:
 
     def served_settings(self, backend_type: str, node_name: str, model_id: str) -> dict:
         """What a one-model pod was started with, from its Deployment: context (MAX_CONTEXT_LENGTH, which a load
-        sets), share (VLLM_GPU_MEMORY_UTILIZATION, or None) and tensor_parallel (TENSOR_PARALLEL_SIZE, 1 when
-        not set: one GPU)."""
+        sets), share (VLLM_GPU_MEMORY_UTILIZATION, or None), tensor_parallel (TENSOR_PARALLEL_SIZE, 1 when
+        not set: one GPU) and booked_gb (BOOKED_MEMORY_GB, the memory_gb a load set, or None)."""
         from kubernetes import client, config as k8s_config
 
         try:
@@ -215,8 +215,9 @@ class LLMPodManager:
                              "not started by a load of the gateway")
         share = self._get_container_env(deployment, "VLLM_GPU_MEMORY_UTILIZATION")
         tp = self._get_container_env(deployment, "TENSOR_PARALLEL_SIZE")
+        booked = self._get_container_env(deployment, "BOOKED_MEMORY_GB")
         return {"context": int(context), "share": float(share) if share else None,
-                "tensor_parallel": int(tp) if tp else 1}
+                "tensor_parallel": int(tp) if tp else 1, "booked_gb": float(booked) if booked else None}
 
     def running_pod_uids(self, backend_type: str, node_name: str, model_id: str) -> List[str]:
         """The uids of the running pods of a one-model Deployment: the names node-metrics gives a pod's memory by."""

@@ -12,7 +12,7 @@ from app.api.llm.schemas import (
     ModelLoadResponse,
     ModelUnloadRequest,
 )
-from app.services.llm_lifecycle import llm_lifecycle
+from app.services.llm_lifecycle import LoadOverrides, llm_lifecycle
 from app.services.llm_model_registry import llm_model_registry
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,16 @@ async def load_model(model_id: str, request: ModelLoadRequest = ModelLoadRequest
 
     A node whose taints the backend's pods do not tolerate refuses the load at once.
 
+    Levers, for a model the gateway's memory plan sizes wrongly; each replaces one figure of the plan for this
+    load only, on a backend whose pod serves one model (vLLM, SGLang, llama.cpp, TensorRT-LLM, ...):
+    memory_gb, the GiB the load takes: its booking on the node, its Scheduler hold and its GPU memory limit (the
+    engine's share is then not booked on top of it). gpu_memory_utilization, the share of the GPU's memory
+    given to an engine that takes one (vLLM, SGLang); on unified memory (the GB10) vLLM counts the memory other
+    processes use on the node as its own, so its share covers that memory too. pod_memory_gb, the pod's memory
+    limit. gpu_limit false, the pod runs without its hold's GPU memory limit. extra_server_args, engine
+    arguments added after the catalogue's (such as ["--kv-cache-memory-bytes", "20G"]). The load still fits
+    within the node's AI budget and the namespace quota.
+
     The answer is HTTP 200 whether the load was accepted or refused: state
     "loading" with a backend_id means accepted, any other state means refused
     and message says why (already loaded, does not fit the node's remaining
@@ -118,6 +128,13 @@ async def load_model(model_id: str, request: ModelLoadRequest = ModelLoadRequest
         max_context_length=request.max_context_length,
         num_speculative_tokens=request.num_speculative_tokens,
         gpus=request.gpus,
+        overrides=LoadOverrides(
+            memory_gb=request.memory_gb,
+            gpu_memory_utilization=request.gpu_memory_utilization,
+            pod_memory_gb=request.pod_memory_gb,
+            gpu_limit=request.gpu_limit,
+            extra_server_args=request.extra_server_args,
+        ),
     )
     return result
 

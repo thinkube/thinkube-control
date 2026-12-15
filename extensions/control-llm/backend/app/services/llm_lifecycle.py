@@ -7,6 +7,8 @@ import os
 from typing import Optional
 
 import json as json_mod
+from dataclasses import dataclass
+from typing import List
 
 import httpx
 
@@ -105,6 +107,20 @@ def served_weight_share(entry) -> float:
     return ONLINE_QUANTIZATION_SHARE[method]
 
 
+@dataclass(frozen=True)
+class LoadOverrides:
+    """A load's replacements of the gateway's memory plan, each for one figure of it (ModelLoadRequest)."""
+    memory_gb: Optional[float] = None
+    gpu_memory_utilization: Optional[float] = None
+    pod_memory_gb: Optional[int] = None
+    gpu_limit: bool = True
+    extra_server_args: Optional[List[str]] = None
+
+    def any(self) -> bool:
+        return (self.memory_gb is not None or self.gpu_memory_utilization is not None
+                or self.pod_memory_gb is not None or not self.gpu_limit or bool(self.extra_server_args))
+
+
 class LLMLifecycleManager:
     def __init__(self):
         self._load_timeout = int(os.getenv("LLM_MODEL_LOAD_TIMEOUT_SECONDS", "300"))
@@ -135,6 +151,7 @@ class LLMLifecycleManager:
         max_context_length: Optional[int] = None,
         num_speculative_tokens: Optional[int] = None,
         gpus: Optional[int] = None,
+        overrides: LoadOverrides = LoadOverrides(),
     ) -> ModelLoadResponse:
         from app.services.llm_model_registry import llm_model_registry
         from app.services.llm_gpu_tracker import llm_gpu_tracker
@@ -236,11 +253,17 @@ class LLMLifecycleManager:
                 message=(f"gpus places a model whose pod serves it alone, or the GPUs of a pod that holds a copy "
                          f"of its models on each; {backend_type.display_name} serves many models in one server"),
             )
+        if overrides.any() and driver in (DRIVER_SHARED_POD, DRIVER_OLLAMA):
+            return ModelLoadResponse(
+                model_id=model_id, state=entry.state,
+                message=(f"memory_gb, gpu_memory_utilization, pod_memory_gb, gpu_limit and extra_server_args set a "
+                         f"pod that serves one model; {backend_type.display_name} serves several models in one pod"),
+            )
         if driver == DRIVER_SHARED_POD:
             return await self._load_shared(model_id, resolved_backend, node, gpus)
         if driver == DRIVER_OLLAMA:
             return await self._load_ollama(model_id, resolved_backend, keep_alive, node, max_context_length=max_context_length)
-        return await self._load_performance(model_id, backend=resolved_backend, node=node, max_context_length=max_context_length, num_speculative_tokens=num_speculative_tokens, gpus=gpus)
+        return await self._load_performance(model_id, backend=resolved_backend, node=node, max_context_length=max_context_length, num_speculative_tokens=num_speculative_tokens, gpus=gpus, overrides=overrides)
 
     CONTEXT_CHOICES = (32768, 16384, 8192)
 
@@ -898,6 +921,7 @@ class LLMLifecycleManager:
         max_context_length: Optional[int] = None,
         num_speculative_tokens: Optional[int] = None,
         gpus: Optional[int] = None,
+        overrides: LoadOverrides = LoadOverrides(),
     ) -> ModelLoadResponse:
         from app.services.llm_backend_discovery import llm_backend_discovery
         from app.services.llm_model_registry import llm_model_registry
@@ -981,6 +1005,10 @@ class LLMLifecycleManager:
                 estimated_memory = max(estimated_memory, measured.node_gb(llm_gpu_tracker.memory_type(node)))
         host_cache = self._node_host_cache_gb(perf_type, node)
         estimated_memory = round(estimated_memory + host_cache, 2)
+        if overrides.memory_gb is not None:
+            # The caller's figure is the whole of what the load takes
+            calibrated, share_gb, measured = None, None, None
+            estimated_memory = round(overrides.memory_gb, 2)
         # The caller's GPUs, on a node of discrete GPUs: the estimate does not
         # refuse the load, and vLLM fails by itself when the model does not fit
         chosen = gpus is not None and not llm_gpu_tracker.is_uma(node)
@@ -1000,9 +1028,11 @@ class LLMLifecycleManager:
             weight_gb=(self._weight_gb(entry) or 0.0) + drafter_gb,
             share_gb=share_gb,
             estimate_binds=not chosen,
-            takes_share=llm_backend_types.require(perf_type).gpu_memory_share,
+            takes_share=llm_backend_types.require(perf_type).gpu_memory_share and overrides.memory_gb is None,
             host_cache_gb=llm_backend_types.require(perf_type).host_cache_gib,
             pod_peak_gb=measured.pod_peak_gb if measured else None,
+            utilization=overrides.gpu_memory_utilization,
+            pod_mem_gb=overrides.pod_memory_gb,
         )
 
         # Node-safety rail: if it won't fit the operator-chosen node, refuse here
@@ -1053,8 +1083,9 @@ class LLMLifecycleManager:
             payload["enforce_eager"] = True
         if getattr(entry, "publisher", None):
             payload["publisher"] = entry.publisher
-        if getattr(entry, "server_args", None):
-            payload["server_args"] = entry.server_args
+        server_args = list(getattr(entry, "server_args", None) or []) + list(overrides.extra_server_args or [])
+        if server_args:
+            payload["server_args"] = server_args
         if max_context_length:
             payload["max_context_length"] = max_context_length
         if sizing.get("gpu_memory_utilization") is not None:
@@ -1063,8 +1094,13 @@ class LLMLifecycleManager:
             payload["pod_mem_limit_gb"] = sizing["pod_mem_limit_gb"]
         if sizing.get("tensor_parallel_size"):
             payload["tensor_parallel_size"] = sizing["tensor_parallel_size"]
-        if llm_backend_types.require(perf_type).gpu_memory_share and sizing.get("engine_gb") is not None:
+        if (llm_backend_types.require(perf_type).gpu_memory_share and sizing.get("engine_gb") is not None
+                and overrides.memory_gb is None):
             payload["engine_gb"] = sizing["engine_gb"]
+        if not overrides.gpu_limit:
+            payload["gpu_limit"] = False
+        if overrides.memory_gb is not None:
+            payload["booked_gb"] = estimated_memory
 
         backend_id =f"{perf_type}-{node}/{model_slug(model_id)}"
         llm_model_registry.update_model_state(model_id, ModelState.loading, backend_id)
@@ -1082,6 +1118,12 @@ class LLMLifecycleManager:
         )
 
         message = f"Loading on {node} with a {max_context_length} token context; this takes some minutes"
+        if overrides.any():
+            message += (f". Set for this load: {estimated_memory:.1f} GiB booked and held, engine share "
+                        f"{sizing.get('gpu_memory_utilization')}, pod memory limit {sizing.get('pod_mem_limit_gb')} GiB, "
+                        f"GPU memory limit {'on' if overrides.gpu_limit else 'off'}"
+                        + (f", engine arguments {' '.join(overrides.extra_server_args)}"
+                           if overrides.extra_server_args else ""))
         if chosen:
             message += (f". On {gpu_count} GPU{'s' if gpu_count != 1 else ''} as asked, each given "
                         f"{sizing['gpu_memory_utilization']:.2f} of its memory")
@@ -1129,6 +1171,8 @@ class LLMLifecycleManager:
                 )
             if payload.get("tensor_parallel_size"):
                 model_env["TENSOR_PARALLEL_SIZE"] = str(payload["tensor_parallel_size"])
+            if payload.get("booked_gb") is not None:
+                model_env["BOOKED_MEMORY_GB"] = str(payload["booked_gb"])
 
             # The pod's GPUs are the Scheduler's to give: the model takes its turn among the work on the node
             from app.services import gpu_holds
@@ -1152,7 +1196,7 @@ class LLMLifecycleManager:
                 try:
                     hold = await gpu_holds.ask(model_id, node, gpu_count, per_gpu, beside)
                     gpu_ids = await gpu_holds.granted(hold["id"])
-                    limit = await gpu_holds.gpu_limit(hold["id"])
+                    limit = await gpu_holds.gpu_limit(hold["id"]) if payload.get("gpu_limit", True) else None
                 except gpu_holds.HoldError as e:
                     llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
                     return

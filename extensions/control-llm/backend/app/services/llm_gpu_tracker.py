@@ -404,6 +404,7 @@ class LLMGPUTracker:
         weight_gb: Optional[float] = None, share_gb: Optional[float] = None,
         estimate_binds: bool = True, takes_share: bool = False,
         host_cache_gb: float = 0.0, pod_peak_gb: Optional[float] = None,
+        utilization: Optional[float] = None, pod_mem_gb: Optional[int] = None,
     ) -> dict:
         """Translate a model footprint into arch-correct vLLM/pod knobs.
 
@@ -435,6 +436,10 @@ class LLMGPUTracker:
         pod_peak_gb, the peak of the pod's memory when the model was served with
         this setting before (llm_memory_record): the pod's limit holds it, with
         a fifth more.
+
+        utilization and pod_mem_gb, a load's own engine share and pod memory
+        limit (ModelLoadRequest): they replace the planned ones. The load still
+        fits within the node's AI budget and the namespace quota.
         """
         node = self._gpu_nodes.get(node_name)
         if not node:
@@ -455,7 +460,7 @@ class LLMGPUTracker:
         if arch == "uma":
             # GPU memory == host RAM: util is a fraction of the whole device,
             # and the cgroup/quota must cover target + margin.
-            if calibrated:
+            if calibrated and utilization is None:
                 try:
                     util = _share_util(share_gb + margin, total_gb)
                 except ValueError as e:
@@ -469,7 +474,9 @@ class LLMGPUTracker:
                 # Floor so the budget always covers weights + framework overhead —
                 # a small context can't drive util below the weight footprint.
                 util = round(_floored_util(util, weight_gb, total_gb), 2)
-            pod_mem = int(round(max(target_gb, util * total_gb + host_cache_gb) + margin))
+            if utilization is not None:
+                util = utilization
+            pod_mem = pod_mem_gb or int(round(max(target_gb, util * total_gb + host_cache_gb) + margin))
             engine_gb = util * total_gb
             tp = 1
             need_gb = max(target_gb, engine_gb) if takes_share else target_gb
@@ -483,7 +490,7 @@ class LLMGPUTracker:
             # Discrete VRAM: util is per-GPU; cgroup only needs host overhead.
             per_vram = node.per_gpu_vram_gb or (total_gb / max(node.gpu_count, 1))
             tp = max(gpu_count, 1)
-            if calibrated:
+            if calibrated and utilization is None:
                 try:
                     util = _share_util((share_gb + margin) / tp, per_vram)
                 except ValueError as e:
@@ -503,9 +510,12 @@ class LLMGPUTracker:
                     ),
                     2,
                 )
+            if utilization is not None:
+                util = utilization
             pod_mem = int(round(max(8.0, 0.25 * target_gb + 4.0) + host_cache_gb))
             if pod_peak_gb:
                 pod_mem = max(pod_mem, math.ceil(pod_peak_gb * 1.2))
+            pod_mem = pod_mem_gb or pod_mem
             engine_gb = util * per_vram * tp
             if tp > node.gpu_count:
                 return {"fits": False, "reason": (

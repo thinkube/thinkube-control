@@ -244,6 +244,22 @@ class ModelLoadRequest(BaseModel):
     # memory estimate gives; on a node of discrete GPUs the estimate then does
     # not refuse the load, and the engine fails by itself if the model does not fit
     gpus: Optional[int] = Field(None, ge=1)
+    # Per-load replacements of the gateway's memory plan, for a model the plan
+    # sizes wrongly. Each replaces one figure of the plan for this load only.
+    # memory_gb: the memory the load takes, in GiB: its booking on the node, its
+    # Scheduler hold and its GPU memory limit. The engine's share is then not
+    # booked on top of it.
+    memory_gb: Optional[float] = Field(None, gt=0)
+    # gpu_memory_utilization: the share of the GPU's memory given to an engine
+    # that takes one (vLLM, SGLang). On unified memory vLLM counts the memory
+    # other processes use on the node as its own, so the share must cover it.
+    gpu_memory_utilization: Optional[float] = Field(None, gt=0, le=0.95)
+    # pod_memory_gb: the pod's memory limit, in GiB
+    pod_memory_gb: Optional[int] = Field(None, ge=1)
+    # gpu_limit False: the pod runs without the GPU memory limit of its hold
+    gpu_limit: bool = True
+    # extra_server_args: engine arguments added after the catalogue's server_args
+    extra_server_args: Optional[List[str]] = None
 
 
 class ModelLoadResponse(BaseModel):

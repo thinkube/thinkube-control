@@ -700,6 +700,11 @@ class LLMModelRegistry:
                 # A pod this process did not load (the gateway started again since): booked for the context it
                 # serves, not the model's longest
                 served = llm_pod_manager.served_settings(backend_type, node_name, model_id)
+                if served.get("booked_gb") is not None:
+                    # The load set the memory it takes (memory_gb)
+                    gpu_tracker.record_allocation(model_id, backend_id, served["booked_gb"],
+                                                  node_name=node_name, slots=slots)
+                    return
                 engine_gb = None
                 if served["share"] is not None and llm_backend_types.require(backend_type).gpu_memory_share:
                     engine_gb = gpu_tracker.engine_memory_gb(node_name, served["share"], served["tensor_parallel"])

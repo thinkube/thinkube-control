@@ -119,11 +119,13 @@ def test_a_pod_is_read_for_its_context_share_and_gpus(monkeypatch):
         manager.served_settings("vllm", "tkspark", MODEL)
     container.env.append(SimpleNamespace(name="MAX_CONTEXT_LENGTH", value="32768"))
     assert manager.served_settings("vllm", "tkspark", MODEL) == {"context": 32768, "share": None,
-                                                                "tensor_parallel": 1}
+                                                                "tensor_parallel": 1, "booked_gb": None}
     container.env += [SimpleNamespace(name="VLLM_GPU_MEMORY_UTILIZATION", value="0.66"),
                       SimpleNamespace(name="TENSOR_PARALLEL_SIZE", value="2")]
     assert manager.served_settings("vllm", "tkspark", MODEL) == {"context": 32768, "share": 0.66,
-                                                                "tensor_parallel": 2}
+                                                                "tensor_parallel": 2, "booked_gb": None}
+    container.env.append(SimpleNamespace(name="BOOKED_MEMORY_GB", value="66.0"))
+    assert manager.served_settings("vllm", "tkspark", MODEL)["booked_gb"] == 66.0
 
 
 def test_the_share_is_of_the_memory_the_node_reported():
@@ -148,3 +150,11 @@ def test_a_node_marked_uma_by_its_arch_is_uma():
     assert tracker.is_uma("tkspark") and tracker.memory_type("tkspark") == "uma"
     assert not tracker.is_uma("tkamd2")
     assert not tracker.is_uma("tkamd1")
+
+
+def test_a_pod_whose_load_set_its_memory_is_booked_for_that_memory(world, monkeypatch):
+    vllm_takes_its_share(monkeypatch)
+    world.settings["booked_gb"] = 66.0
+    sync(world)
+    assert world.booked == [(MODEL, 66.0)]
+    assert "asked" not in world.plans

@@ -97,3 +97,23 @@ def test_on_unified_memory_the_pod_limit_holds_the_host_cache_beside_the_share(t
     # The caller counts the cache in the target; a share larger than the target still leaves room for it
     plan = asyncio.run(tracker.plan_sizing("tkspark", 12.0, 1, weight_gb=0.5, host_cache_gb=8))
     assert plan["pod_mem_limit_gb"] >= round(plan["engine_gb"] + 8)
+
+
+def test_a_loads_own_share_and_pod_limit_replace_the_planned_ones(tracker):
+    # Qwen4-35B-A3B-FP8 on the GB10: the plan gave 0.66, and vLLM counted 35.5 GiB of the node's other memory
+    # as its own; the load sets 0.80, books its 66 GiB alone, and keeps its pod within the quota
+    plan = asyncio.run(tracker.plan_sizing("tkspark", 66.0, 1, weight_gb=36.5, utilization=0.80, pod_mem_gb=80))
+    assert plan["gpu_memory_utilization"] == 0.80
+    assert plan["pod_mem_limit_gb"] == 80
+    assert plan["fits"] is True
+
+
+def test_a_loads_own_pod_limit_above_the_quota_is_refused(tracker):
+    plan = asyncio.run(tracker.plan_sizing("tkspark", 66.0, 1, weight_gb=36.5, pod_mem_gb=200))
+    assert plan["fits"] is False
+    assert "namespace quota" in plan["reason"]
+
+
+def test_a_loads_own_share_replaces_a_calibrated_one(tracker):
+    plan = asyncio.run(tracker.plan_sizing("tkspark", 84.0, 1, weight_gb=74.7, share_gb=83.7, utilization=0.75))
+    assert plan["gpu_memory_utilization"] == 0.75
