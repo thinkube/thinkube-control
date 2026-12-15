@@ -49,8 +49,11 @@ spec:
       # namespaces; and Ollama's pods, where it runs ollama to pull a model
       access:
         - apiGroups: [""]
-          resources: [configmaps, pods]
+          resources: [configmaps]
           verbs: [list]
+        - apiGroups: [""]
+          resources: [pods]
+          verbs: [get, list]
         - apiGroups: [""]
           resources: [nodes]
           verbs: [get, list]
