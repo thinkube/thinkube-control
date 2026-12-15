@@ -137,3 +137,14 @@ def test_the_share_is_of_the_memory_the_node_reported():
     tracker._measured_memory = {"tkspark": {"uma": 121.7, "per_gpu": 0.0}, "tkamd2": {"uma": 125.0, "per_gpu": 24.0}}
     assert tracker.engine_memory_gb("tkspark", 0.66, 1) == 80.32
     assert tracker.engine_memory_gb("tkamd2", 0.5, 2) == 24.0
+
+
+def test_a_node_marked_uma_by_its_arch_is_uma():
+    from app.services.llm_gpu_tracker import LLMGPUTracker
+
+    tracker = LLMGPUTracker.__new__(LLMGPUTracker)
+    tracker._gpu_nodes = {"tkspark": SimpleNamespace(is_uma=False, arch="uma"),
+                          "tkamd2": SimpleNamespace(is_uma=False, arch="discrete")}
+    assert tracker.is_uma("tkspark") and tracker.memory_type("tkspark") == "uma"
+    assert not tracker.is_uma("tkamd2")
+    assert not tracker.is_uma("tkamd1")

@@ -327,10 +327,10 @@ class LLMGPUTracker:
         return sorted(self._gpu_nodes)
 
     def is_uma(self, node_name: str) -> bool:
+        """Whether the node's GPU takes its memory from the system's, by the rule memory_type and the sizing use;
+        False for a node that is not a known GPU node."""
         node = self._gpu_nodes.get(node_name)
-        if node:
-            return node.is_uma
-        return False
+        return bool(node) and (node.is_uma or node.arch == "uma")
 
     def pod_memory(self, node_name: str, pod_uid: str) -> Optional[dict]:
         """A pod's GPU memory (gpu_memory_mb) and memory peak (memory_peak_bytes) from the node's last metrics;
