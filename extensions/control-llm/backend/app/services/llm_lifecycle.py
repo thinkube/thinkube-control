@@ -220,7 +220,9 @@ class LLMLifecycleManager:
         # The serving context when the caller does not say: the largest of
         # 32k, 16k, 8k that the model allows and the node has memory for.
         if max_context_length is None:
-            max_context_length = await self._default_context(entry, node, backend_type.gpu_memory_share)
+            max_context_length = await self._default_context(
+                entry, node, backend_type.gpu_memory_share, backend_type.host_cache_gib
+            )
 
         driver = backend_type.driver
         if gpus is not None and driver == DRIVER_OLLAMA:
@@ -299,7 +301,7 @@ class LLMLifecycleManager:
         best = max(free or nodes, key=lambda n: n.ai_remaining_gb)
         return best.name
 
-    async def _default_context(self, entry, node: str, takes_share: bool = False) -> int:
+    async def _default_context(self, entry, node: str, takes_share: bool = False, host_cache_gb: int = 0) -> int:
         """The largest of CONTEXT_CHOICES the model allows and the node has memory for."""
         from app.services.llm_gpu_tracker import llm_gpu_tracker
 
@@ -308,9 +310,11 @@ class LLMLifecycleManager:
         weight = self._weight_gb(entry) or 0.0
         for context in choices:
             share, estimated = self._memory_plan(entry, context, node)
+            if llm_gpu_tracker.is_uma(node):
+                estimated += host_cache_gb
             sizing = await llm_gpu_tracker.plan_sizing(
                 node, estimated, self._gpus_needed(estimated, node), weight_gb=weight,
-                share_gb=share, takes_share=takes_share,
+                share_gb=share, takes_share=takes_share, host_cache_gb=host_cache_gb,
             )
             if sizing.get("fits"):
                 return context
@@ -358,15 +362,29 @@ class LLMLifecycleManager:
         """The node memory planned for the model's last load by this gateway process."""
         return self._planned_gb.get(model_id)
 
-    def booked_memory_gb(self, entry, context: int, node: str, engine_gb: Optional[float] = None) -> float:
+    def booked_memory_gb(
+        self, entry, context: int, node: str, engine_gb: Optional[float] = None, backend_type: Optional[str] = None,
+    ) -> float:
         """The node memory to book for a model a pod serves with this context, as its load plans it: the
-        calibrated figure and its margin, else the estimate; or, for a server that takes a share of the GPU's
-        memory (engine_gb, the share over all its GPUs), that share when it is larger."""
+        calibrated figure and its margin, else the estimate, with the server's host cache on unified memory; or,
+        for a server that takes a share of the GPU's memory (engine_gb, the share over all its GPUs), that share
+        when it is larger."""
         from app.services.llm_gpu_tracker import CALIBRATED_MARGIN_GB
 
         calibrated = self._calibrated_memory(entry, context, node)
         planned = round(calibrated[1] + CALIBRATED_MARGIN_GB, 2) if calibrated else self._estimate_memory(entry, context)
+        if backend_type:
+            planned += self._node_host_cache_gb(backend_type, node)
         return round(max(planned, engine_gb or 0.0), 2)
+
+    @staticmethod
+    def _node_host_cache_gb(backend_type: str, node: str) -> int:
+        """The server's host cache (host_cache_gib) where it is node memory the GPU shares: on unified memory."""
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+
+        if not llm_gpu_tracker.is_uma(node):
+            return 0
+        return llm_backend_types.require(backend_type).host_cache_gib
 
     def _gpus_needed(self, estimated_memory_gb: float, node_name: str) -> int:
         import math
@@ -883,6 +901,8 @@ class LLMLifecycleManager:
             estimated_memory = self._estimate_memory(
                 entry, max_context_length, extra_weight_gb=drafter_gb
             )
+        host_cache = self._node_host_cache_gb(perf_type, node)
+        estimated_memory = round(estimated_memory + host_cache, 2)
         # The caller's GPUs, on a node of discrete GPUs: the estimate does not
         # refuse the load, and vLLM fails by itself when the model does not fit
         chosen = gpus is not None and not llm_gpu_tracker.is_uma(node)
@@ -903,6 +923,7 @@ class LLMLifecycleManager:
             share_gb=share_gb,
             estimate_binds=not chosen,
             takes_share=llm_backend_types.require(perf_type).gpu_memory_share,
+            host_cache_gb=llm_backend_types.require(perf_type).host_cache_gib,
         )
 
         # Node-safety rail: if it won't fit the operator-chosen node, refuse here

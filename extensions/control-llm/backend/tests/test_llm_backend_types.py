@@ -53,6 +53,11 @@ def test_a_server_that_takes_a_share_of_the_gpus_memory_says_so():
     assert not parse_descriptor("vllm", VLLM).gpu_memory_share
 
 
+def test_a_server_that_keeps_a_host_cache_says_its_size():
+    assert parse_descriptor("llama-cpp", {**VLLM, "host_cache_gib": 8}).host_cache_gib == 8
+    assert parse_descriptor("vllm", VLLM).host_cache_gib == 0
+
+
 def test_a_descriptor_missing_fields_names_them():
     with pytest.raises(ValueError, match="port, api_path"):
         parse_descriptor("vllm", {k: v for k, v in VLLM.items() if k not in ("port", "api_path")})

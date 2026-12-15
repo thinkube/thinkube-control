@@ -195,6 +195,12 @@ def validate_llm_backend(config: Dict[str, Any]) -> List[str]:
             f"spec.llm_backend.gpu_memory_share must be true or false, got: {backend['gpu_memory_share']}"
         )
 
+    host_cache = backend.get('host_cache_gib', 0)
+    if isinstance(host_cache, bool) or not isinstance(host_cache, int) or host_cache < 0:
+        errors.append(
+            f"spec.llm_backend.host_cache_gib must be a whole number of GiB, 0 or more, got: {host_cache}"
+        )
+
     container_name = backend.get('container')
     container = next(
         (c for c in spec.get('containers', []) if c.get('name') == container_name), None

@@ -659,9 +659,14 @@ class LLMModelRegistry:
                         # The node's memory is known once its metrics are read; the next pass books the model
                         logger.info(f"{model_id} is booked once the metrics of {node_name} are read")
                         return
-                estimated = lifecycle.booked_memory_gb(entry, served["context"], node_name, engine_gb)
+                estimated = lifecycle.booked_memory_gb(
+                    entry, served["context"], node_name, engine_gb, backend_type
+                )
         if estimated is None:
-            estimated = lifecycle._estimate_memory(entry) if entry else 4.0
+            if entry is None:
+                logger.error(f"{model_id} is served on {backend_id} but is not in the catalogue, so it cannot be booked")
+                return
+            estimated = lifecycle._estimate_memory(entry)
         gpu_tracker.record_allocation(model_id, backend_id, estimated, node_name=node_name, slots=slots)
 
 

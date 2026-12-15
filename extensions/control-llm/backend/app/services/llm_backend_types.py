@@ -61,6 +61,10 @@ class BackendType:
     # The server takes the share of each GPU's memory the gateway sets in
     # VLLM_GPU_MEMORY_UTILIZATION, as vLLM does, whatever its model needs.
     gpu_memory_share: bool = False
+    # GiB of host memory the server keeps besides its model, such as
+    # llama-server's cache of prompt states (--cache-ram); the pod's memory
+    # limit holds it, and on unified memory the node books it.
+    host_cache_gib: int = 0
 
     def runs_on(self, compute_capability: Optional[str]) -> bool:
         return not self.gpu_compute_capabilities or compute_capability in self.gpu_compute_capabilities
@@ -92,6 +96,7 @@ def parse_descriptor(namespace: str, descriptor: dict) -> BackendType:
         anthropic_messages=descriptor.get("anthropic_messages") is True,
         startup_seconds=int(descriptor.get("startup_seconds") or 600),
         gpu_memory_share=descriptor.get("gpu_memory_share") is True,
+        host_cache_gib=int(descriptor.get("host_cache_gib") or 0),
         **{f: str(descriptor[f]) for f in _FIELDS if f != "port"},
     )
 

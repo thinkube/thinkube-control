@@ -88,3 +88,12 @@ def test_a_load_on_the_gpus_the_caller_chose_is_not_refused_by_the_estimate(trac
     assert (plan["fits"], plan["estimate_fits"], plan["tensor_parallel_size"]) == (True, False, 1)
     assert plan["gpu_memory_utilization"] == 0.95
     assert asyncio.run(tracker.plan_sizing("tkamd2", 29.7, 1, weight_gb=21.7))["fits"] is False
+
+
+def test_the_pod_limit_holds_the_servers_host_cache(tracker):
+    # llama-server keeps up to 8 GiB of prompt states in host memory besides the model on the GPU
+    alone = asyncio.run(tracker.plan_sizing("tkamd2", 7.0, 1, weight_gb=5.3))
+    cached = asyncio.run(tracker.plan_sizing("tkamd2", 7.0, 1, weight_gb=5.3, host_cache_gb=8))
+    assert alone["pod_mem_limit_gb"] == 8
+    assert cached["pod_mem_limit_gb"] == 16
+    assert cached["fits"] is alone["fits"] is True

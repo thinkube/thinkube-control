@@ -75,6 +75,8 @@ class LLMBackend(BaseModel):
     anthropic_messages: bool = False
     # The server takes the share of each GPU's memory the gateway sets in VLLM_GPU_MEMORY_UTILIZATION.
     gpu_memory_share: bool = False
+    # GiB of host memory the server keeps besides its model, such as a cache of prompt states.
+    host_cache_gib: int = 0
 
 
 class ServiceConfigRequest(BaseModel):
@@ -117,6 +119,7 @@ def llm_backend_descriptor(
         "gpu_compute_capabilities": backend.gpu_compute_capabilities,
         "anthropic_messages": backend.anthropic_messages,
         "gpu_memory_share": backend.gpu_memory_share,
+        "host_cache_gib": backend.host_cache_gib,
         "startup_seconds": container.startupSeconds or DEFAULT_STARTUP_SECONDS,
     }
 

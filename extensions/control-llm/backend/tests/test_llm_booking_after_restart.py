@@ -49,7 +49,7 @@ def world(monkeypatch):
     plans = {}
     lifecycle = SimpleNamespace(
         planned_memory_gb=lambda model_id: None,
-        booked_memory_gb=lambda e, context, node, engine_gb=None: plans.setdefault(
+        booked_memory_gb=lambda e, context, node, engine_gb=None, backend_type=None: plans.setdefault(
             "asked", (context, node, engine_gb)) and 40.5)
     return SimpleNamespace(registry=registry, tracker=tracker, booked=booked, measured=measured, settings=settings,
                            plans=plans, lifecycle=lifecycle)

@@ -393,6 +393,7 @@ class LLMGPUTracker:
         self, node_name: str, target_gb: float, gpu_count: int = 1,
         weight_gb: Optional[float] = None, share_gb: Optional[float] = None,
         estimate_binds: bool = True, takes_share: bool = False,
+        host_cache_gb: float = 0.0,
     ) -> dict:
         """Translate a model footprint into arch-correct vLLM/pod knobs.
 
@@ -416,6 +417,10 @@ class LLMGPUTracker:
         takes_share, for a server that takes its gpu_memory_utilization share
         whatever the model needs (gpu_memory_share): the load fits when the
         node has room for that share, when it is larger than target_gb.
+
+        host_cache_gb, host memory the server keeps besides its model
+        (host_cache_gib): the pod's memory limit holds it. On unified memory it
+        is node memory, and the caller counts it in target_gb.
         """
         node = self._gpu_nodes.get(node_name)
         if not node:
@@ -450,7 +455,7 @@ class LLMGPUTracker:
                 # Floor so the budget always covers weights + framework overhead —
                 # a small context can't drive util below the weight footprint.
                 util = round(_floored_util(util, weight_gb, total_gb), 2)
-            pod_mem = int(round(max(target_gb, util * total_gb) + margin))
+            pod_mem = int(round(max(target_gb, util * total_gb + host_cache_gb) + margin))
             engine_gb = util * total_gb
             tp = 1
             need_gb = max(target_gb, engine_gb) if takes_share else target_gb
@@ -484,7 +489,7 @@ class LLMGPUTracker:
                     ),
                     2,
                 )
-            pod_mem = int(round(max(8.0, 0.25 * target_gb + 4.0)))
+            pod_mem = int(round(max(8.0, 0.25 * target_gb + 4.0) + host_cache_gb))
             engine_gb = util * per_vram * tp
             if tp > node.gpu_count:
                 return {"fits": False, "reason": (

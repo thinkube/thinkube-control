@@ -91,3 +91,9 @@ def test_a_server_that_takes_its_share_fits_only_where_the_share_does(tracker):
     shared = asyncio.run(tracker.plan_sizing("tkspark", 4.0, 1, weight_gb=0.5, takes_share=True))
     assert alone["fits"] is True
     assert shared["fits"] is False and f"needs ~{shared['engine_gb']:.1f} GB" in shared["reason"]
+
+
+def test_on_unified_memory_the_pod_limit_holds_the_host_cache_beside_the_share(tracker):
+    # The caller counts the cache in the target; a share larger than the target still leaves room for it
+    plan = asyncio.run(tracker.plan_sizing("tkspark", 12.0, 1, weight_gb=0.5, host_cache_gb=8))
+    assert plan["pod_mem_limit_gb"] >= round(plan["engine_gb"] + 8)
