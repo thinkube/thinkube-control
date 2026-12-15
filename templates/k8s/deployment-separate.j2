@@ -100,17 +100,36 @@ spec:
 {% endif %}
 {% endif %}
 {% set node_cache = container.nodeCache is defined and container.gpu is defined and container.gpu.count is defined %}
-{% if node_cache %}
-      # containers[].nodeCache: the kubelet creates the node's folder as root,
-      # and the server may run as another user, so it is made writable to
-      # every user, with the sticky bit, before the server starts.
+{# HAMi-core, which keeps the container to the GPU memory of its hold (scripts/gpu_placement.py read_limits) #}
+{% set gpu_limit = gpu_limits[container.name] if held_gpus else None %}
+{% if node_cache or gpu_limit %}
       initContainers:
+{% endif %}
+{% if node_cache %}
+        # containers[].nodeCache: the kubelet creates the node's folder as root,
+        # and the server may run as another user, so it is made writable to
+        # every user, with the sticky bit, before the server starts.
         - name: node-cache-permissions
           image: {{ container_registry }}/library/busybox:latest
           command: ["chmod", "1777", "/node-cache"]
           volumeMounts:
             - name: node-cache
               mountPath: /node-cache
+{% endif %}
+{% if gpu_limit %}
+        # The library that keeps the container to gpu.memory on each GPU
+        - name: gpu-limit
+          image: {{ gpu_limit.image }}
+          command: {{ gpu_limit.command | to_json }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: gpu-limit
+              mountPath: {{ gpu_limit.mount_path }}
 {% endif %}
       containers:
         - name: {{ container.name }}
@@ -298,6 +317,13 @@ spec:
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "compute,utility"
 {% endif %}
+{% if gpu_limit %}
+            # Its CUDA allocations past gpu.memory on a GPU are refused
+{% for name, value in gpu_limit.env | dictsort %}
+            - name: {{ name }}
+              value: {{ value | to_json }}
+{% endfor %}
+{% endif %}
 {% if container.gpu is defined and container.gpu.count is defined %}
             # Persist FlashInfer's JIT kernel cache on the NVMe hostPath so the
             # ~150s kernel build is reused across restarts instead of recompiled
@@ -433,23 +459,24 @@ spec:
             periodSeconds: 5
 {% endif %}
 {% endif %}
-{% if container.volume is defined %}
+{% set gpu_container = container.gpu is defined and container.gpu.count is defined %}
+{% if container.volume is defined or (extension and container.filesystems is defined) or gpu_container %}
 
           volumeMounts:
+{% endif %}
+{% if container.volume is defined %}
             - name: app-storage
               mountPath: {{ container.volume }}
 {% elif extension and container.filesystems is defined %}
 
-          # containers[].filesystems: each shared file system at its root,
-          # each folder of the IDE's home
-          volumeMounts:
+            # containers[].filesystems: each shared file system at its root,
+            # each folder of the IDE's home
 {% for fs in container.filesystems %}
             - name: storage-{{ fs }}
               mountPath: /storage/{{ fs }}
 {% endfor %}
-{% elif container.gpu is defined and container.gpu.count is defined %}
-          # Auto-add MLflow model storage for GPU containers (JuiceFS)
-          volumeMounts:
+{% elif gpu_container %}
+            # Auto-add MLflow model storage for GPU containers (JuiceFS)
             - name: mlflow-models
               mountPath: /mlflow-models
             # Persist torch.compile + flashinfer autotune across pod restarts so
@@ -460,15 +487,20 @@ spec:
             - name: node-cache
               mountPath: {{ container.nodeCache }}
 {% endif %}
-{%- endif %}
-      {% if container.volume is defined %}
+{% endif %}
+{% if gpu_limit %}
+            - name: gpu-limit
+              mountPath: {{ gpu_limit.mount_path }}
+{% endif %}
+      {% if container.volume is defined or gpu_container or (extension and container.filesystems is defined) %}
       volumes:
+      {% endif %}
+      {% if container.volume is defined %}
         - name: app-storage
           persistentVolumeClaim:
             claimName: {{ project_name }}-{{ container.name }}-storage
-      {% elif container.gpu is defined and container.gpu.count is defined %}
-      # Auto-add MLflow model storage volume for GPU containers (JuiceFS)
-      volumes:
+      {% elif gpu_container %}
+        # Auto-add MLflow model storage volume for GPU containers (JuiceFS)
         - name: mlflow-models
           persistentVolumeClaim:
             claimName: {{ project_name }}-{{ container.name }}-mlflow-models
@@ -488,7 +520,6 @@ spec:
             type: DirectoryOrCreate
         {% endif %}
       {% elif extension and container.filesystems is defined %}
-      volumes:
         {% for fs in container.filesystems %}
         - name: storage-{{ fs }}
           {% if fs in extension_home_folders %}
@@ -500,5 +531,9 @@ spec:
             claimName: {{ project_name }}-{{ container.name }}-storage-{{ fs }}
           {% endif %}
         {% endfor %}
+      {% endif %}
+      {% if gpu_limit %}
+        - name: gpu-limit
+          emptyDir: {}
       {% endif %}
 {% endfor %}

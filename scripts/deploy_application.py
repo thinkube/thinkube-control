@@ -1272,6 +1272,7 @@ git fetch origin main
             'extension_filesystems': EXTENSION_FILESYSTEMS,
             'platform_addresses': PLATFORM_ADDRESSES,
             'gpu_nodes': self.gpu_nodes,
+            'gpu_limits': self.gpu_limits,
             **home_folder_vars(os.environ),
         }
 
@@ -1601,6 +1602,7 @@ spec:
         # Dependencies are resolved before the manifests that inject them are rendered.
         await self._resolve_dependencies()
         self.gpu_nodes = await self._place_gpu_containers()
+        self.gpu_limits = await asyncio.to_thread(gpu_placement.read_limits, self.thinkube_config)
 
         # Generate k8s manifests from thinkube.yaml (mirrors Ansible generate_k8s_manifests.yaml)
         # Run in thread pool to avoid blocking the event loop

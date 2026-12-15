@@ -6,7 +6,7 @@ extension's address sends only /api to the backend, so they are reached only at 
 (http://scheduler-backend:8000). They need no sign-in. A service that starts its own pods, such as the LLM gateway,
 asks for its GPUs here in the background, with no user's token to pass on. They are operations of /api/v1."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.api import jobs
@@ -60,6 +60,13 @@ async def list_open_jobs(owner: str, db: Session = Depends(get_db)):
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str, db: Session = Depends(get_db)):
     return jobs._job(db, job_id).to_dict()
+
+
+@router.get("/gpu-limit")
+async def gpu_limit_for(gpu_memory_gb: float = Query(..., gt=0)):
+    """What a pod adds to keep to gpu_memory_gb on each GPU (app/services/gpu_limit.py), for a pod whose
+    manifest is written before its hold is asked, such as an app's Deployment."""
+    return {"limit": gpu_limit.settings(gpu_memory_gb)}
 
 
 @router.get("/jobs/{job_id}/gpu-limit")

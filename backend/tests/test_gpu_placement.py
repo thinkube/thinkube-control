@@ -7,6 +7,8 @@
 GPUs by their ids from a ConfigMap Control writes, and asks Kubernetes for no GPU. A component's container asks for
 none either: the LLM gateway starts its pods on the GPUs of its holds."""
 
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -70,7 +72,14 @@ def test_a_components_containers_and_containers_without_a_gpu_are_not_placed():
     assert gpu_placement.choose(spec({"name": "web", "build": "."}), "web", {}, NODES) == {}
 
 
-def render(container, kind="app", gpu_nodes=None):
+LIMIT = {"image": "registry.thinkube.com/thinkube/scheduler-backend:abc",
+         "command": ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"],
+         "mount_path": "/thinkube-gpu-limit",
+         "env": {"LD_PRELOAD": "/thinkube-gpu-limit/libvgpu.so", "CUDA_DEVICE_MEMORY_LIMIT": "20480m",
+                 "CUDA_DEVICE_MEMORY_SHARED_CACHE": "/thinkube-gpu-limit/memory.cache"}}
+
+
+def render(container, kind="app", gpu_nodes=None, gpu_limits=None):
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(REPO / "templates/k8s")),
                              undefined=jinja2.StrictUndefined, lstrip_blocks=True, trim_blocks=True)
     env.filters["to_yaml"] = lambda x: yaml.dump(x, default_flow_style=False)
@@ -82,13 +91,15 @@ def render(container, kind="app", gpu_nodes=None):
         system_username="thinkube", master_node_name="tkamd1")
     if gpu_nodes is not None:
         variables["gpu_nodes"] = gpu_nodes
+    if gpu_limits is not None:
+        variables["gpu_limits"] = gpu_limits
     text = env.get_template("deployment-separate.j2").render(**variables)
     [deployment] = [d for d in yaml.safe_load_all(text) if d and d.get("kind") == "Deployment"]
     return deployment
 
 
 def test_an_app_container_is_given_its_gpus_by_the_scheduler_on_its_node():
-    deployment = render(GPU, gpu_nodes={"inference": "tkamd2"})
+    deployment = render(GPU, gpu_nodes={"inference": "tkamd2"}, gpu_limits={"inference": LIMIT})
     assert deployment["metadata"]["annotations"] == {"scheduler.thinkube.io/gpus": "1",
                                                      "scheduler.thinkube.io/gpu-memory-gb": "20"}
     pod = deployment["spec"]["template"]
@@ -107,7 +118,53 @@ def test_an_app_container_is_given_its_gpus_by_the_scheduler_on_its_node():
 
 def test_an_app_container_with_a_gpu_needs_its_node():
     with pytest.raises(jinja2.UndefinedError):
-        render(GPU, gpu_nodes={})
+        render(GPU, gpu_nodes={}, gpu_limits={"inference": LIMIT})
+    with pytest.raises(jinja2.UndefinedError):
+        render(GPU, gpu_nodes={"inference": "tkamd2"}, gpu_limits={})
+
+
+def test_an_app_container_keeps_to_its_gpu_memory():
+    """HAMi-core is copied into a folder the container shares, and loaded with the limit of gpu.memory."""
+    pod = render(GPU, gpu_nodes={"inference": "tkamd2"}, gpu_limits={"inference": LIMIT})["spec"]["template"]["spec"]
+    [init] = pod["initContainers"]
+    assert init["name"] == "gpu-limit" and init["image"] == LIMIT["image"] and init["command"] == LIMIT["command"]
+    assert init["volumeMounts"] == [{"name": "gpu-limit", "mountPath": "/thinkube-gpu-limit"}]
+    [container] = pod["containers"]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert {k: env[k] for k in LIMIT["env"]} == LIMIT["env"]
+    assert {"name": "gpu-limit", "mountPath": "/thinkube-gpu-limit"} in container["volumeMounts"]
+    assert {"name": "mlflow-models", "mountPath": "/mlflow-models"} in container["volumeMounts"]
+    volumes = {v["name"]: v for v in pod["volumes"]}
+    assert volumes["gpu-limit"] == {"name": "gpu-limit", "emptyDir": {}} and "mlflow-models" in volumes
+
+
+def test_an_app_container_with_its_own_volume_and_a_node_cache_keeps_both_and_the_limit():
+    container = {**GPU, "volume": "/data", "nodeCache": "/cache"}
+    pod = render(container, gpu_nodes={"inference": "tkamd2"},
+                 gpu_limits={"inference": LIMIT})["spec"]["template"]["spec"]
+    assert [i["name"] for i in pod["initContainers"]] == ["node-cache-permissions", "gpu-limit"]
+    [main] = pod["containers"]
+    assert {m["name"] for m in main["volumeMounts"]} == {"app-storage", "gpu-limit"}
+    assert {v["name"] for v in pod["volumes"]} == {"app-storage", "gpu-limit"}
+
+
+def test_the_limit_of_each_container_is_asked_of_the_scheduler_by_its_gpu_memory(monkeypatch):
+    asked = []
+
+    class Answer:
+        def __init__(self, url):
+            asked.append(url)
+
+        def __enter__(self):
+            return io.StringIO(json.dumps({"limit": LIMIT}))
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(gpu_placement.urllib.request, "urlopen", lambda url, timeout: Answer(url))
+    assert gpu_placement.read_limits(spec(GPU), url="http://s/gpu-limit") == {"inference": LIMIT}
+    assert asked == ["http://s/gpu-limit?gpu_memory_gb=20"]
+    assert gpu_placement.read_limits(spec(GPU, "component"), url="http://s/gpu-limit") == {}
 
 
 def test_a_components_container_asks_kubernetes_for_no_gpu():

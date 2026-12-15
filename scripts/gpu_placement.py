@@ -7,7 +7,8 @@ An app's container declares its GPUs in thinkube.yaml (gpu: count, and memory, t
 The Scheduler gives them: Thinkube Control asks it for a hold for the container's Deployment, and writes the ids
 of the GPUs the hold was given into the ConfigMap GPU_CONFIGMAP, which the pod reads. The pod asks Kubernetes for
 no GPU, so it runs on one node, written into its manifest here: the node it runs on already when that node's GPUs
-can hold it, else the node whose GPUs hold it with the most memory free.
+can hold it, else the node whose GPUs hold it with the most memory free. The pod also loads HAMi-core, which
+refuses its CUDA allocations past gpu.memory on each GPU, so that it keeps to the memory its hold was given.
 
 A component's containers are not placed here: the LLM gateway starts their pods on GPUs it holds itself.
 """
@@ -20,6 +21,8 @@ from typing import Any, Dict, List, Optional
 
 # The Scheduler's list of the nodes, their kind and GPUs, for the parts of the platform
 SCHEDULER_NODES_URL = "http://scheduler-backend.thinkube-control.svc.cluster.local:8000/internal/scheduler/nodes"
+# What a pod adds to keep to its part of each GPU's memory, by the Scheduler
+SCHEDULER_GPU_LIMIT_URL = "http://scheduler-backend.thinkube-control.svc.cluster.local:8000/internal/scheduler/gpu-limit"
 GIB = 2**30
 # The share of a GPU's memory the Scheduler keeps free
 MARGIN = 0.05
@@ -106,6 +109,24 @@ def read_nodes(url: str = SCHEDULER_NODES_URL) -> List[Dict[str, Any]]:
         raise PlacementError(f"the Scheduler answered {e.code} for its nodes: {e.read().decode()[:300]}") from e
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         raise PlacementError(f"the Scheduler's nodes could not be read at {url}: {e}") from e
+
+
+def read_limits(config: Dict[str, Any], url: str = SCHEDULER_GPU_LIMIT_URL) -> Dict[str, Dict[str, Any]]:
+    """{container name: what its pod adds to keep to its gpu.memory on each GPU}, as the Scheduler gives it: an
+    init container that copies HAMi-core's library into a folder shared with the container, and the environment
+    with which the container loads it (extensions/scheduler/backend/app/services/gpu_limit.py)."""
+    limits = {}
+    for container in held_containers(config):
+        memory = memory_gb(container)
+        try:
+            with urllib.request.urlopen(f"{url}?gpu_memory_gb={memory}", timeout=30) as answer:
+                limits[container["name"]] = json.load(answer)["limit"]
+        except urllib.error.HTTPError as e:
+            raise PlacementError(f"the Scheduler answered {e.code} for the GPU limit of {memory} GiB: "
+                                 f"{e.read().decode()[:300]}") from e
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+            raise PlacementError(f"the GPU limit could not be read at {url}: {e}") from e
+    return limits
 
 
 def node_of(deployment: Any) -> Optional[str]:

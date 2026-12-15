@@ -23,3 +23,11 @@ def test_a_hold_of_part_of_a_gpu_gives_its_memory_as_the_limit(monkeypatch):
 def test_a_hold_of_whole_gpus_gives_no_limit():
     assert gpu_limit.settings(None) is None
     assert gpu_limit.settings(0) is None
+
+
+def test_the_limit_for_a_memory_is_given_before_any_hold(client, monkeypatch):
+    """An app's Deployment is written before its hold is asked: its limit is asked by the memory it takes."""
+    monkeypatch.setattr(gpu_limit, "_image", IMAGE)
+    found = client.get("/internal/scheduler/gpu-limit", params={"gpu_memory_gb": 20}).json()["limit"]
+    assert found["env"]["CUDA_DEVICE_MEMORY_LIMIT"] == "20480m" and found["image"] == IMAGE
+    assert client.get("/internal/scheduler/gpu-limit", params={"gpu_memory_gb": 0}).status_code == 422

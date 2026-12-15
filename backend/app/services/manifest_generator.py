@@ -369,6 +369,7 @@ class ManifestGenerator:
             'extension_filesystems': _EXTENSION_FILESYSTEMS,
             'platform_addresses': _PLATFORM_ADDRESSES,
             'gpu_nodes': self._place_gpu_containers(),
+            'gpu_limits': _gpu_placement.read_limits(self.thinkube_config),
             **_home_folder_vars(os.environ),
         }
 
