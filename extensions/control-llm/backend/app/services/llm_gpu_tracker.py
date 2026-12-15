@@ -129,6 +129,8 @@ class LLMGPUTracker:
         self._last_node_discovery = 0.0
         # Per node, the memory its metrics last reported, in GiB: "uma" (the node's whole memory) or "per_gpu"
         self._measured_memory: Dict[str, Dict[str, float]] = {}
+        # Each node's GPU pods from its last metrics: uid -> gpu_memory_mb, memory_peak_bytes, ...
+        self._pod_memory: Dict[str, Dict[str, dict]] = {}
         self._discover_gpu_nodes()
 
     def refresh_nodes(self) -> int:
@@ -290,6 +292,9 @@ class LLMGPUTracker:
                     "uma": metrics.get("memory_total_bytes", 0) / (1024**3),
                     "per_gpu": max((g["memory_total_mb"] for g in metrics.get("gpus", [])), default=0) / 1024.0,
                 }
+                if metrics.get("pods_error"):
+                    logger.warning(f"The GPU memory of each pod on {node_name} is unknown: {metrics['pods_error']}")
+                self._pod_memory[node_name] = metrics.get("pods") or {}
                 return metrics
             except Exception as e:
                 if attempt == 1:
@@ -326,6 +331,11 @@ class LLMGPUTracker:
         if node:
             return node.is_uma
         return False
+
+    def pod_memory(self, node_name: str, pod_uid: str) -> Optional[dict]:
+        """A pod's GPU memory (gpu_memory_mb) and memory peak (memory_peak_bytes) from the node's last metrics;
+        None when the pod has no process on a GPU there."""
+        return self._pod_memory.get(node_name, {}).get(pod_uid)
 
     def engine_memory_gb(self, node_name: str, share: float, gpus: int) -> Optional[float]:
         """The GPU memory a server given this share of each GPU's memory takes over its GPUs: of the node's whole
@@ -393,7 +403,7 @@ class LLMGPUTracker:
         self, node_name: str, target_gb: float, gpu_count: int = 1,
         weight_gb: Optional[float] = None, share_gb: Optional[float] = None,
         estimate_binds: bool = True, takes_share: bool = False,
-        host_cache_gb: float = 0.0,
+        host_cache_gb: float = 0.0, pod_peak_gb: Optional[float] = None,
     ) -> dict:
         """Translate a model footprint into arch-correct vLLM/pod knobs.
 
@@ -421,6 +431,10 @@ class LLMGPUTracker:
         host_cache_gb, host memory the server keeps besides its model
         (host_cache_gib): the pod's memory limit holds it. On unified memory it
         is node memory, and the caller counts it in target_gb.
+
+        pod_peak_gb, the peak of the pod's memory when the model was served with
+        this setting before (llm_memory_record): the pod's limit holds it, with
+        a fifth more.
         """
         node = self._gpu_nodes.get(node_name)
         if not node:
@@ -490,6 +504,8 @@ class LLMGPUTracker:
                     2,
                 )
             pod_mem = int(round(max(8.0, 0.25 * target_gb + 4.0) + host_cache_gb))
+            if pod_peak_gb:
+                pod_mem = max(pod_mem, math.ceil(pod_peak_gb * 1.2))
             engine_gb = util * per_vram * tp
             if tp > node.gpu_count:
                 return {"fits": False, "reason": (

@@ -211,6 +211,19 @@ class LLMPodManager:
         return {"context": int(context), "share": float(share) if share else None,
                 "tensor_parallel": int(tp) if tp else 1}
 
+    def running_pod_uids(self, backend_type: str, node_name: str, model_id: str) -> List[str]:
+        """The uids of the running pods of a one-model Deployment: the names node-metrics gives a pod's memory by."""
+        from kubernetes import client, config as k8s_config
+
+        try:
+            k8s_config.load_incluster_config()
+        except k8s_config.ConfigException:
+            k8s_config.load_kube_config()
+        pods = client.CoreV1Api().list_namespaced_pod(
+            self._get_namespace(backend_type), label_selector=self._pod_selector(backend_type, node_name, model_id)
+        )
+        return [p.metadata.uid for p in pods.items if p.status and p.status.phase == "Running"]
+
     def gpu_slots_of(self, backend_type: str, node_name: str, model_id: str) -> int:
         """The time-slice slots a one-model pod holds: its Deployment's nvidia.com/gpu request."""
         from kubernetes import client, config as k8s_config

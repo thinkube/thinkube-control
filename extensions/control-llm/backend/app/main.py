@@ -15,6 +15,7 @@ from app.api.router import api_router
 from app.core.api_tokens import APIToken
 from app.services.llm_backend_discovery import llm_backend_discovery
 from app.services.llm_backend_types import llm_backend_types
+from app.services.llm_memory_record import memory_record
 from app.services.llm_model_registry import llm_model_registry
 from app.services.llm_pod_manager import llm_pod_manager
 from app.services.control_services import ControlUnavailableError
@@ -28,6 +29,8 @@ async def background_work() -> None:
     """Take over the gateway's pods, then follow the backends and the catalogue until the app stops."""
     # The backend types name the namespaces the pod manager reconciles
     await asyncio.to_thread(llm_backend_types.refresh)
+    # The measured memory of the models plans their loads
+    await asyncio.to_thread(memory_record.load)
     await llm_pod_manager.reconcile()
     # Discovery first, so the registry's reconciliation has the backends
     await asyncio.gather(llm_backend_discovery.start_polling(), llm_model_registry.start_polling())

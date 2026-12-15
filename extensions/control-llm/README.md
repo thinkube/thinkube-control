@@ -54,6 +54,21 @@ Scheduler (`backend/app/services/gpu_holds.py`):
   Deployment kept, and the hold released; the model is loaded again when the
   Scheduler gives the hold GPUs again.
 
+The memory a load takes is planned from, in this order:
+
+- the model's calibration in the catalogue, for the node's memory type;
+- what the model took when it was served before with the same backend type,
+  node memory type and context (`backend/app/services/llm_memory_record.py`,
+  table `model_memory`). While a model is served on a pod of its own, each
+  pass of the registry reads the GPU memory of the pod's processes and the
+  peak of the pod's memory from node-metrics, and keeps the largest seen. The
+  pod's memory limit then holds that peak, with a fifth more;
+- else the estimate from the model's size.
+
+A backend that keeps host memory besides its model, such as llama-server's
+cache of prompt states, says how much in `llm_backend.host_cache_gib`; the
+pod's memory limit holds it.
+
 A pod that serves several models (the trained heads, Ollama) has one hold,
 for the memory of the models on it:
 

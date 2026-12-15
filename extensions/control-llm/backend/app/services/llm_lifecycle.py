@@ -221,7 +221,7 @@ class LLMLifecycleManager:
         # 32k, 16k, 8k that the model allows and the node has memory for.
         if max_context_length is None:
             max_context_length = await self._default_context(
-                entry, node, backend_type.gpu_memory_share, backend_type.host_cache_gib
+                entry, node, backend_type.gpu_memory_share, backend_type.host_cache_gib, backend_type.type
             )
 
         driver = backend_type.driver
@@ -301,7 +301,9 @@ class LLMLifecycleManager:
         best = max(free or nodes, key=lambda n: n.ai_remaining_gb)
         return best.name
 
-    async def _default_context(self, entry, node: str, takes_share: bool = False, host_cache_gb: int = 0) -> int:
+    async def _default_context(
+        self, entry, node: str, takes_share: bool = False, host_cache_gb: int = 0, backend_type: Optional[str] = None,
+    ) -> int:
         """The largest of CONTEXT_CHOICES the model allows and the node has memory for."""
         from app.services.llm_gpu_tracker import llm_gpu_tracker
 
@@ -309,7 +311,7 @@ class LLMLifecycleManager:
         choices = [c for c in self.CONTEXT_CHOICES if c <= cap] or [min(cap, self.CONTEXT_CHOICES[-1])]
         weight = self._weight_gb(entry) or 0.0
         for context in choices:
-            share, estimated = self._memory_plan(entry, context, node)
+            share, estimated = self._memory_plan(entry, context, node, backend_type)
             if llm_gpu_tracker.is_uma(node):
                 estimated += host_cache_gb
             sizing = await llm_gpu_tracker.plan_sizing(
@@ -347,16 +349,33 @@ class LLMLifecycleManager:
             node_bytes += cal["node_delta_bytes"] - measured_share
         return round(share / gib, 2), round(node_bytes / gib, 2)
 
-    def _memory_plan(self, entry, context: Optional[int], node: str) -> tuple[Optional[float], float]:
+    def _memory_plan(
+        self, entry, context: Optional[int], node: str, backend_type: Optional[str] = None,
+    ) -> tuple[Optional[float], float]:
         """``(vLLM share or None, node memory)`` in GiB for a load of the model.
 
         Calibrated models are sized from their calibration; a model without
-        one for the node's memory type keeps the estimate from its size.
+        one for the node's memory type, from what it took when it was served
+        with this setting before; else from the estimate from its size.
         """
         calibrated = self._calibrated_memory(entry, context, node) if context else None
         if calibrated:
             return calibrated
+        measured = self._measured(entry, backend_type, node, context) if context and backend_type else None
+        if measured:
+            from app.services.llm_gpu_tracker import llm_gpu_tracker
+
+            return None, measured.node_gb(llm_gpu_tracker.memory_type(node))
         return None, self._estimate_memory(entry, context)
+
+    @staticmethod
+    def _measured(entry, backend_type: str, node: str, context: int):
+        """What the model took when it was served with this backend type and context on a node of this memory
+        type (llm_memory_record), or None."""
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+        from app.services.llm_memory_record import memory_record
+
+        return memory_record.measured(entry.id, backend_type, llm_gpu_tracker.memory_type(node), context)
 
     def planned_memory_gb(self, model_id: str) -> Optional[float]:
         """The node memory planned for the model's last load by this gateway process."""
@@ -372,7 +391,10 @@ class LLMLifecycleManager:
         from app.services.llm_gpu_tracker import CALIBRATED_MARGIN_GB
 
         calibrated = self._calibrated_memory(entry, context, node)
-        planned = round(calibrated[1] + CALIBRATED_MARGIN_GB, 2) if calibrated else self._estimate_memory(entry, context)
+        if calibrated:
+            planned = round(calibrated[1] + CALIBRATED_MARGIN_GB, 2)
+        else:
+            planned = self._memory_plan(entry, context, node, backend_type)[1]
         if backend_type:
             planned += self._node_host_cache_gb(backend_type, node)
         return round(max(planned, engine_gb or 0.0), 2)
@@ -894,8 +916,13 @@ class LLMLifecycleManager:
 
         # A calibration measured the model as it is served, drafter included.
         calibrated = self._calibrated_memory(entry, max_context_length, node)
+        # Else what the model took when it was served with this setting before (llm_memory_record)
+        measured = None if calibrated else self._measured(entry, perf_type, node, max_context_length)
         if calibrated:
             share_gb, estimated_memory = calibrated
+        elif measured:
+            share_gb = None
+            estimated_memory = measured.node_gb(llm_gpu_tracker.memory_type(node))
         else:
             share_gb = None
             estimated_memory = self._estimate_memory(
@@ -924,6 +951,7 @@ class LLMLifecycleManager:
             estimate_binds=not chosen,
             takes_share=llm_backend_types.require(perf_type).gpu_memory_share,
             host_cache_gb=llm_backend_types.require(perf_type).host_cache_gib,
+            pod_peak_gb=measured.pod_peak_gb if measured else None,
         )
 
         # Node-safety rail: if it won't fit the operator-chosen node, refuse here

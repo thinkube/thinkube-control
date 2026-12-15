@@ -165,6 +165,49 @@ spec:
                     except subprocess.TimeoutExpired:
                         gpu_error = "nvidia-smi did not answer within 5 seconds"
 
+                    # The GPU memory of each pod: nvidia-smi's memory per
+                    # process, summed by the pod the process's cgroup names,
+                    # with the pod's own memory peak and use from its cgroup.
+                    pods = {}
+                    pods_error = None
+                    if gpus and not gpu_error:
+                        try:
+                            result = subprocess.run(
+                                ["nsenter", "-t", "1", "-m", "-u", "-n", "-i",
+                                 "nvidia-smi", "--query-compute-apps=pid,gpu_uuid,used_memory",
+                                 "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=5
+                            )
+                            if result.returncode != 0:
+                                pods_error = f"nvidia-smi exited {result.returncode} listing processes: {result.stderr.strip() or result.stdout.strip()}"
+                            for line in result.stdout.strip().split("\n") if result.returncode == 0 else []:
+                                fields = [f.strip() for f in line.split(",")]
+                                if len(fields) != 3:
+                                    continue
+                                try:
+                                    with open(f"/host/proc/{fields[0]}/cgroup") as f:
+                                        cgroup = f.read().strip().split("::", 1)[-1]
+                                except OSError:
+                                    continue  # the process ended since nvidia-smi listed it
+                                parts = cgroup.split("/")
+                                slice_index = next((i for i, part in enumerate(parts) if "-pod" in part and part.endswith(".slice")), None)
+                                if slice_index is None:
+                                    continue  # a process outside Kubernetes
+                                uid = parts[slice_index].rsplit("-pod", 1)[1][:-len(".slice")].replace("_", "-")
+                                pod = pods.setdefault(uid, {"gpu_memory_mb": 0.0, "gpus": []})
+                                pod["gpu_memory_mb"] += safe_float(fields[2])
+                                if fields[1] not in pod["gpus"]:
+                                    pod["gpus"].append(fields[1])
+                                pod_dir = "/host/proc/1/root/sys/fs/cgroup" + "/".join(parts[:slice_index + 1])
+                                for name, key in (("memory.peak", "memory_peak_bytes"), ("memory.current", "memory_current_bytes")):
+                                    try:
+                                        with open(f"{pod_dir}/{name}") as f:
+                                            pod[key] = int(f.read().strip())
+                                    except (OSError, ValueError):
+                                        pass
+                        except subprocess.TimeoutExpired:
+                            pods_error = "nvidia-smi did not answer within 5 seconds listing processes"
+
                     gpu_mem_used = sum(g["memory_used_mb"] for g in gpus)
                     gpu_mem_total = sum(g["memory_total_mb"] for g in gpus)
                     gpu_mem_free = sum(g["memory_free_mb"] for g in gpus)
@@ -191,6 +234,9 @@ spec:
                         "is_uma": is_uma,
                         "gpu_count": len(gpus),
                         "gpus": gpus,
+                        # Per pod uid: gpu_memory_mb, gpus (ids), memory_peak_bytes, memory_current_bytes
+                        "pods": pods,
+                        "pods_error": pods_error,
                         "gpu_error": gpu_error,
                         "memory_total_bytes": meminfo.get("MemTotal", 0),
                         "memory_free_bytes": meminfo.get("MemFree", 0),

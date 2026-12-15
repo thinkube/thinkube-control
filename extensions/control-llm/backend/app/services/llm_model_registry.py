@@ -352,11 +352,43 @@ class LLMModelRegistry:
                     await self._refresh_backends()
                     await self._read_node_memory()
                     self._reconcile_states()
+                    await asyncio.to_thread(self._record_memory)
                     await self._start_again()
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"Model registry poll failed: {e}")
+
+    def _record_memory(self):
+        """Keep the largest memory each model served on a pod of its own has taken, from its node's last
+        metrics (llm_memory_record)."""
+        from app.services.llm_gpu_tracker import llm_gpu_tracker
+        from app.services.llm_lifecycle import is_shared_backend_id, parse_backend_id
+        from app.services.llm_memory_record import memory_record
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        for model_id, entry in list(self._models.items()):
+            if entry.state != ModelState.available or not entry.backend_id or is_shared_backend_id(entry.backend_id):
+                continue
+            backend_type, node = parse_backend_id(entry.backend_id)
+            if not node:
+                continue
+            try:
+                uids = llm_pod_manager.running_pod_uids(backend_type, node, model_id)
+                readings = [r for r in (llm_gpu_tracker.pod_memory(node, uid) for uid in uids) if r]
+                if len(readings) != 1 or "memory_peak_bytes" not in readings[0]:
+                    # Not one pod with processes on its GPUs and a known peak: a pod that starts again, or a node
+                    # whose metrics do not say
+                    continue
+                served = llm_pod_manager.served_settings(backend_type, node, model_id)
+                memory_record.observe(
+                    model_id, backend_type, llm_gpu_tracker.memory_type(node), served["context"],
+                    served["tensor_parallel"], served["share"], node,
+                    gpu_bytes=int(readings[0]["gpu_memory_mb"] * 1024 * 1024),
+                    pod_peak_bytes=readings[0]["memory_peak_bytes"],
+                )
+            except Exception as e:
+                logger.warning(f"The memory of {model_id} on {node} is not measured in this pass: {e}")
 
     @staticmethod
     async def _read_node_memory():

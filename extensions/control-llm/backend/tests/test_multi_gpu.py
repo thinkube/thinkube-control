@@ -97,3 +97,10 @@ def test_the_pod_limit_holds_the_servers_host_cache(tracker):
     assert alone["pod_mem_limit_gb"] == 8
     assert cached["pod_mem_limit_gb"] == 16
     assert cached["fits"] is alone["fits"] is True
+
+
+def test_the_pod_limit_holds_the_measured_peak_of_the_pod(tracker):
+    plan = asyncio.run(tracker.plan_sizing("tkamd2", 7.0, 1, weight_gb=5.3, host_cache_gb=8, pod_peak_gb=17.5))
+    assert plan["pod_mem_limit_gb"] == 21
+    low = asyncio.run(tracker.plan_sizing("tkamd2", 7.0, 1, weight_gb=5.3, host_cache_gb=8, pod_peak_gb=5.0))
+    assert low["pod_mem_limit_gb"] == 16

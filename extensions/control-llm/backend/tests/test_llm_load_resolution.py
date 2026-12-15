@@ -49,7 +49,7 @@ def world(monkeypatch):
         return SimpleNamespace(nodes=state["nodes"])
 
     async def plan_sizing(node_name, target_gb, gpu_count=1, weight_gb=None, share_gb=None, estimate_binds=True,
-                          takes_share=False, host_cache_gb=0):
+                          takes_share=False, host_cache_gb=0, pod_peak_gb=None):
         return {"fits": target_gb <= state["fits_up_to_gb"], "reason": "ok"}
 
     gpu_nodes = {"tkamd2", "tkspark"}
