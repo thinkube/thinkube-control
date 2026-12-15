@@ -1283,7 +1283,8 @@ async def create_knative_service(
     repository, so the template appears in list_templates: deploy it with
     deploy_template (template_url is the answer's repo_url).
 
-    Refused with 409 when the repository exists, and 400 naming every wrong field.
+    Refused with 409 when the repository exists or the template list already has
+    the name, and 400 naming every wrong field.
     """
     from app.services.github_publisher import GitHubPublisher
     from app.services.knative_scaffold import EnvVar, KnativeServiceSpec

@@ -290,11 +290,29 @@ class GitHubPublisher:
                     return False
                 raise RuntimeError(f"Cannot read {self.github_username}/{name} on GitHub: {resp.status} {await resp.text()}")
 
+    async def listed_template(self, name: str) -> Optional[str]:
+        """The full name (account/repository) of the template of this name in
+        the user's metadata repo, or None when it lists none."""
+        url = f"{self.api_base}/repos/{self.github_username}/{self.github_username}-metadata/contents/repositories.json"
+        async with aiohttp.ClientSession(headers=self._headers) as session:
+            async with session.get(url) as resp:
+                if resp.status == 404:
+                    return None
+                if resp.status != 200:
+                    raise RuntimeError(f"Cannot read the template list {url}: {resp.status} {await resp.text()}")
+                import base64
+                listed = json.loads(base64.b64decode((await resp.json())["content"]).decode())
+        for repo in listed.get("repositories", []):
+            if repo.get("name") == name:
+                return repo.get("full_name") or name
+        return None
+
     async def create_knative_service_template(self, spec, private: bool = True) -> Dict:
         """Write a new Knative service template, push it to a new repository and list it in the catalogue.
 
         spec is a knative_scaffold.KnativeServiceSpec. A repository that
-        exists is refused: this action only creates.
+        exists, or a name the template list already has, is refused: this action
+        only creates.
         """
         import tempfile
 
@@ -304,6 +322,11 @@ class GitHubPublisher:
         if await self.repo_exists(spec.name):
             raise FileExistsError(
                 f"github.com/{self.github_username}/{spec.name} exists; choose another name"
+            )
+        listed = await self.listed_template(spec.name)
+        if listed is not None:
+            raise FileExistsError(
+                f"the template list already has {spec.name} ({listed}); choose another name"
             )
 
         repo_data = await self.create_or_update_repo(name=spec.name, description=spec.description, private=private)
