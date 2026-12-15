@@ -60,12 +60,10 @@ def test_a_job_without_a_gpu_sees_none_whatever_its_image_says():
 
 
 def test_a_job_on_part_of_a_gpu_keeps_to_its_memory(monkeypatch):
-    from app.services import gpu_limit
-
-    monkeypatch.setattr(gpu_limit, "_image", "registry.test.com/thinkube/scheduler-backend:abc")
+    monkeypatch.setenv("CONTAINER_REGISTRY", "registry.test.com")
     spec = pods.manifest(job(gpus=1, gpu_memory_gb=12.0), 1, ["GPU-a"])["spec"]["template"]["spec"]
     init = spec["initContainers"][0]
-    assert (init["image"], init["command"]) == ("registry.test.com/thinkube/scheduler-backend:abc",
+    assert (init["image"], init["command"]) == ("registry.test.com/library/gpu-limit:hami-f698bbe",
                                                 ["cp", "/opt/hami/libvgpu.so", "/opt/hami/gpu-limit-set",
                                                  "/thinkube-gpu-limit/"])
     env = {e["name"]: e["value"] for e in spec["containers"][0]["env"]}

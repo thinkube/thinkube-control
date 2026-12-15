@@ -6,11 +6,11 @@ is given none."""
 
 from app.services import gpu_limit
 
-IMAGE = "registry.thinkube.com/thinkube/scheduler-backend:abc"
+IMAGE = "registry.test.com/library/gpu-limit:hami-f698bbe"
 
 
 def test_a_hold_of_part_of_a_gpu_gives_its_memory_as_the_limit(monkeypatch):
-    monkeypatch.setattr(gpu_limit, "_image", IMAGE)
+    monkeypatch.setenv("CONTAINER_REGISTRY", "registry.test.com")
     found = gpu_limit.settings(24.5)
     assert found["image"] == IMAGE
     assert found["command"] == ["cp", "/opt/hami/libvgpu.so", "/opt/hami/gpu-limit-set", "/thinkube-gpu-limit/"]
@@ -29,7 +29,7 @@ def test_a_hold_of_whole_gpus_gives_no_limit():
 
 def test_the_limit_for_a_memory_is_given_before_any_hold(client, monkeypatch):
     """An app's Deployment is written before its hold is asked: its limit is asked by the memory it takes."""
-    monkeypatch.setattr(gpu_limit, "_image", IMAGE)
+    monkeypatch.setenv("CONTAINER_REGISTRY", "registry.test.com")
     found = client.get("/internal/scheduler/gpu-limit", params={"gpu_memory_gb": 20}).json()["limit"]
     assert found["env"]["CUDA_DEVICE_MEMORY_LIMIT"] == "20480m" and found["image"] == IMAGE
     assert client.get("/internal/scheduler/gpu-limit", params={"gpu_memory_gb": 0}).status_code == 422

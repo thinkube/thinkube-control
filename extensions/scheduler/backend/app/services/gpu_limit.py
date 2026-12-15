@@ -4,42 +4,32 @@
 """The GPU memory limit of a pod on a hold: what the pod's maker adds to the pod so that its processes keep to the
 memory the hold was given.
 
-HAMi-core (github.com/Project-HAMi/HAMi-core), built into this image for each architecture (Containerfile), is
-loaded into each process of the pod with LD_PRELOAD. It counts the GPU memory the process allocates through CUDA,
-cudaMallocManaged included, and refuses an allocation past CUDA_DEVICE_MEMORY_LIMIT as a smaller GPU would; inside
-the pod, CUDA and NVML report the limit as the GPU's memory. Memory the process allocates with malloc and gives the
-GPU is not counted: it is the pod's own memory, under the pod's memory limit.
+HAMi-core (github.com/Project-HAMi/HAMi-core) is loaded into each process of the pod with LD_PRELOAD. It counts
+the GPU memory the process allocates through CUDA, cudaMallocManaged included, and refuses an allocation past
+CUDA_DEVICE_MEMORY_LIMIT as a smaller GPU would; inside the pod, CUDA and NVML report the limit as the GPU's memory.
+Memory the process allocates with malloc and gives the GPU is not counted: it is the pod's own memory, under the
+pod's memory limit.
 
-The pod gets the library from an init container of this image, which copies it into an emptyDir the pod's
-containers mount at MOUNT_PATH, with SET_TOOL (hami/gpu_limit_set.c): run in the pod with a limit in MiB, it
-changes the limit of the pod's processes while they run, for a pod whose hold grows or shrinks with the models it
-serves. A hold that takes its GPUs whole (no gpu_memory_gb) gets no limit.
+The pod gets the library from an init container of IMAGE, a base image of the platform in the registry's public
+project, which every namespace pulls from (thinkube: harbor-images/base-images/gpu-limit.Containerfile.j2). The
+init container copies the library into an emptyDir the pod's containers mount at MOUNT_PATH, with the tool that,
+run in the pod with a limit in MiB, changes the limit of the pod's processes while they run: a pod whose hold grows
+or shrinks with the models it serves. A hold that takes its GPUs whole (no gpu_memory_gb) gets no limit.
 """
 
 import os
 from typing import Optional
 
+# The platform's image of HAMi-core and the tool, at the HAMi-core commit it was built from
+IMAGE_TAG = "hami-f698bbe"
 LIBRARY = "/opt/hami/libvgpu.so"
 SET_TOOL = "/opt/hami/gpu-limit-set"
 MOUNT_PATH = "/thinkube-gpu-limit"
-NAMESPACE_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
-
-_image: Optional[str] = None
 
 
 def image() -> str:
-    """This backend's image, read from its own pod: the image the init container of a limited pod runs."""
-    global _image
-    if _image is None:
-        from kubernetes import client, config
-
-        config.load_incluster_config()
-        with open(NAMESPACE_FILE) as f:
-            namespace = f.read().strip()
-        name = os.environ["HOSTNAME"]
-        pod = client.CoreV1Api().read_namespaced_pod(name, namespace)
-        _image = next(c.image for c in pod.spec.containers if c.name == "backend")
-    return _image
+    """The image the init container of a limited pod runs, in the cluster's registry."""
+    return f"{os.environ['CONTAINER_REGISTRY']}/library/gpu-limit:{IMAGE_TAG}"
 
 
 def settings(gpu_memory_gb: Optional[float]) -> Optional[dict]:

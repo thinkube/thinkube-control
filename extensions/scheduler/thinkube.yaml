@@ -46,14 +46,13 @@ spec:
       migrations:
         tool: alembic
         auto: true
-      # The node-metrics pods of Thinkube Control, one on each node, which say what each GPU holds; its own pod,
-      # whose image is the one a pod limited to its hold's GPU memory takes the library from; and the
+      # The node-metrics pods of Thinkube Control, one on each node, which say what each GPU holds; and the
       # pods of the jobs: a Kubernetes job for each start of a job in the namespace scheduler-runs, its pod, and
       # the pod's log
       access:
         - apiGroups: [""]
           resources: [pods]
-          verbs: [list, get]
+          verbs: [list]
         - apiGroups: [batch]
           resources: [jobs]
           verbs: [create, get, delete]
