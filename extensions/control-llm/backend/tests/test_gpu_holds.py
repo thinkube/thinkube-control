@@ -364,7 +364,8 @@ def test_the_first_model_of_a_pod_asks_for_its_hold_and_the_next_ones_for_more_m
     # No pod runs: a hold for the pod, named after it, with the first model's memory
     holds.gpu_ids = ["GPU-s"]
     assert asyncio.run(manager._shared_pod_gpus("heads", "tkspark", 1, 4.6)) == {"gpu_ids": ["GPU-s"],
-                                                                                "hold_id": "hold-1"}
+                                                                                "hold_id": "hold-1",
+                                                                                "gpu_limit": None}
     assert holds.asked == [{"name": "heads-tkspark", "node": "tkspark", "gpus": 1, "gpu_memory_gb": 4.6,
                             "memory_gb": 0, "on_gpus": None}]
     # The pod runs on its hold: the hold grows to the two models on it and the new one, before the load
@@ -379,6 +380,35 @@ def test_the_first_model_of_a_pod_asks_for_its_hold_and_the_next_ones_for_more_m
     shared.pod = (True, None)
     assert asyncio.run(manager._shared_pod_gpus("heads", "tkspark", 1, 1.6)) == {}
     assert len(holds.asked) == 1 and len(holds.resized) == 1
+
+
+def test_a_pod_of_several_models_keeps_to_its_holds_memory(shared, holds, monkeypatch):
+    import app.services.llm_pod_manager as pods
+
+    manager = LLMLifecycleManager()
+    holds.limit = {"set": ["/thinkube-gpu-limit/gpu-limit-set", "/thinkube-gpu-limit/memory.cache", "4710"]}
+    # A new pod starts with the limit of its first hold
+    assert asyncio.run(manager._shared_pod_gpus("heads", "tkspark", 1, 4.6))["gpu_limit"] == holds.limit
+    # The running pod is given the limit of what its hold has now, in the pod
+    shared.pod = (True, "hold-1")
+    ran = []
+    monkeypatch.setattr(pods, "llm_pod_manager", shared_pod_manager(shared, ran))
+    asyncio.run(manager.keep_shared_pod_limit("heads", "tkspark"))
+    assert ran == [("heads", "tkspark", holds.limit["set"])]
+    # A hold of whole GPUs, or a pod without a hold, has no limit to set
+    holds.limit = None
+    asyncio.run(manager.keep_shared_pod_limit("heads", "tkspark"))
+    shared.pod = (True, None)
+    asyncio.run(manager.keep_shared_pod_limit("heads", "tkspark"))
+    assert len(ran) == 1
+
+
+def shared_pod_manager(shared, ran):
+    def set_gpu_limit(backend_type, node, command):
+        ran.append((backend_type, node, command))
+        return True
+
+    return SimpleNamespace(shared_pod=lambda backend_type, node: shared.pod, set_gpu_limit=set_gpu_limit)
 
 
 def test_a_heads_pod_on_two_gpus_holds_a_copy_of_its_models_on_each(shared, holds, monkeypatch):
@@ -455,3 +485,22 @@ def test_a_server_that_takes_a_share_keeps_it_inside_its_pods_limit(world, holds
     load(estimated=4.0, node="tkspark", gpus=1, engine_gb=24.34, share=0.2)
     assert holds.asked[-1]["gpu_memory_gb"] == 27.04
     assert world.given[-1]["model_env"]["VLLM_GPU_MEMORY_UTILIZATION"] == "0.2"
+
+
+def test_a_pod_of_several_models_keeps_to_its_smaller_hold_after_a_model_left(shared, holds, monkeypatch):
+    import app.services.llm_lifecycle as lc
+    import app.services.llm_pod_manager as pods
+
+    ran = []
+    manager = shared_pod_manager(shared, ran)
+    manager.start_again = lambda: []
+    manager.shared_holds = lambda: [("heads", "tkspark", "hold-1")]
+    manager.end_orphan_holds = lambda: []
+    monkeypatch.setattr(pods, "llm_pod_manager", manager)
+    monkeypatch.setattr(lc.llm_lifecycle, "_hold_memory", lambda node, gpus, memory, *a: (memory, 0))
+    shared.pod = (True, "hold-1")
+    # Two models of 1.6 GiB are on the pod, and its hold still has 4.0 GiB: it shrinks, and so does the limit
+    holds.limit = {"set": ["/thinkube-gpu-limit/gpu-limit-set", "/thinkube-gpu-limit/memory.cache", "3276"]}
+    asyncio.run(shared.registry._start_again())
+    assert holds.resized == [("hold-1", 3.2)]
+    assert ran == [("heads", "tkspark", holds.limit["set"])]

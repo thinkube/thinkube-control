@@ -66,7 +66,8 @@ def test_a_job_on_part_of_a_gpu_keeps_to_its_memory(monkeypatch):
     spec = pods.manifest(job(gpus=1, gpu_memory_gb=12.0), 1, ["GPU-a"])["spec"]["template"]["spec"]
     init = spec["initContainers"][0]
     assert (init["image"], init["command"]) == ("registry.test.com/thinkube/scheduler-backend:abc",
-                                                ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"])
+                                                ["cp", "/opt/hami/libvgpu.so", "/opt/hami/gpu-limit-set",
+                                                 "/thinkube-gpu-limit/"])
     env = {e["name"]: e["value"] for e in spec["containers"][0]["env"]}
     assert env["CUDA_DEVICE_MEMORY_LIMIT"] == "12288m"
     assert env["LD_PRELOAD"] == "/thinkube-gpu-limit/libvgpu.so"

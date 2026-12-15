@@ -11,13 +11,16 @@ the pod, CUDA and NVML report the limit as the GPU's memory. Memory the process 
 GPU is not counted: it is the pod's own memory, under the pod's memory limit.
 
 The pod gets the library from an init container of this image, which copies it into an emptyDir the pod's
-containers mount at MOUNT_PATH. A hold that takes its GPUs whole (no gpu_memory_gb) gets no limit.
+containers mount at MOUNT_PATH, with SET_TOOL (hami/gpu_limit_set.c): run in the pod with a limit in MiB, it
+changes the limit of the pod's processes while they run, for a pod whose hold grows or shrinks with the models it
+serves. A hold that takes its GPUs whole (no gpu_memory_gb) gets no limit.
 """
 
 import os
 from typing import Optional
 
 LIBRARY = "/opt/hami/libvgpu.so"
+SET_TOOL = "/opt/hami/gpu-limit-set"
 MOUNT_PATH = "/thinkube-gpu-limit"
 NAMESPACE_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
 
@@ -41,18 +44,23 @@ def image() -> str:
 
 def settings(gpu_memory_gb: Optional[float]) -> Optional[dict]:
     """What a pod on GPUs given with gpu_memory_gb on each adds: an init container (image, command) that copies the
-    library into a volume mounted at mount_path, and the env of each of its containers. None for whole GPUs."""
+    library into a volume mounted at mount_path, the env of each of its containers, and the command (set) that
+    changes the limit while the pod runs. None for whole GPUs."""
     if not gpu_memory_gb:
         return None
     library = f"{MOUNT_PATH}/libvgpu.so"
+    cache = f"{MOUNT_PATH}/memory.cache"
+    mib = int(gpu_memory_gb * 1024)
     return {
         "image": image(),
-        "command": ["cp", LIBRARY, library],
+        "command": ["cp", LIBRARY, SET_TOOL, f"{MOUNT_PATH}/"],
         "mount_path": MOUNT_PATH,
+        # Run in the running pod, it sets this limit for its processes
+        "set": [f"{MOUNT_PATH}/gpu-limit-set", cache, str(mib)],
         "env": {
             "LD_PRELOAD": library,
-            "CUDA_DEVICE_MEMORY_LIMIT": f"{int(gpu_memory_gb * 1024)}m",
+            "CUDA_DEVICE_MEMORY_LIMIT": f"{mib}m",
             # The processes of the pod count their memory together in this file
-            "CUDA_DEVICE_MEMORY_SHARED_CACHE": f"{MOUNT_PATH}/memory.cache",
+            "CUDA_DEVICE_MEMORY_SHARED_CACHE": cache,
         },
     }

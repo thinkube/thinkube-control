@@ -73,7 +73,7 @@ def test_a_components_containers_and_containers_without_a_gpu_are_not_placed():
 
 
 LIMIT = {"image": "registry.thinkube.com/thinkube/scheduler-backend:abc",
-         "command": ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"],
+         "command": ["cp", "/opt/hami/libvgpu.so", "/opt/hami/gpu-limit-set", "/thinkube-gpu-limit/"],
          "mount_path": "/thinkube-gpu-limit",
          "env": {"LD_PRELOAD": "/thinkube-gpu-limit/libvgpu.so", "CUDA_DEVICE_MEMORY_LIMIT": "20480m",
                  "CUDA_DEVICE_MEMORY_SHARED_CACHE": "/thinkube-gpu-limit/memory.cache"}}

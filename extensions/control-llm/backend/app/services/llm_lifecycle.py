@@ -12,7 +12,8 @@ import httpx
 
 from app.api.llm.schemas import ModelLoadResponse, ModelState, ModelTier, model_id_to_ollama_name
 from app.services.llm_backend_types import DRIVER_OLLAMA, DRIVER_SHARED_POD, SHARED_POD_ADMIN, llm_backend_types
-from app.services.llm_pod_manager import model_slug
+from app.services import gpu_holds
+from app.services.llm_pod_manager import GpuLimitError, model_slug
 from app.core.config import settings
 
 # The share of its pod's GPU memory limit a server that takes a share (gpu_memory_share) is given; the rest of the
@@ -498,6 +499,11 @@ class LLMLifecycleManager:
                 )
                 logger.error(f"Failed to start Ollama pod on {target_node}")
                 return
+            try:
+                await self.keep_shared_pod_limit(backend_type, target_node)
+            except (gpu_holds.HoldError, GpuLimitError) as e:
+                llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
+                return
             # The pod is known now; discovery registers it only on its next pass.
             port = llm_backend_types.require(backend_type).port
             ollama_client.register_node(
@@ -649,7 +655,24 @@ class LLMLifecycleManager:
             return {}
         hold = await gpu_holds.ask(f"{backend_type}-{node}", node, gpu_count,
                                    *self._hold_memory(node, gpu_count, estimated))
-        return {"gpu_ids": await gpu_holds.granted(hold["id"]), "hold_id": hold["id"]}
+        gpu_ids = await gpu_holds.granted(hold["id"])
+        return {"gpu_ids": gpu_ids, "hold_id": hold["id"], "gpu_limit": await gpu_holds.gpu_limit(hold["id"])}
+
+    async def keep_shared_pod_limit(self, backend_type: str, node: str) -> None:
+        """Set the GPU memory limit of the running pod of a node that serves several models to the memory its hold
+        has now: its hold grows before a model loads and shrinks after one unloads, while the limit its processes
+        started with stays. Nothing for a pod without a hold, a hold of whole GPUs, or a pod started without a
+        limit. gpu_holds.HoldError or GpuLimitError, with the reason, when the limit could not be set."""
+        from app.services import gpu_holds
+        from app.services.llm_pod_manager import llm_pod_manager
+
+        _, hold_id = await asyncio.to_thread(llm_pod_manager.shared_pod, backend_type, node)
+        if hold_id is None:
+            return
+        limit = await gpu_holds.gpu_limit(hold_id)
+        if limit is None:
+            return
+        await asyncio.to_thread(llm_pod_manager.set_gpu_limit, backend_type, node, limit["set"])
 
     async def _shared_copies(self, backend_type: str, node: str, gpus: Optional[int]) -> int:
         """The GPUs of the node's pod that serves several models, whose server holds a copy of each model on each
@@ -754,6 +777,11 @@ class LLMLifecycleManager:
             if not success or pod is None:
                 llm_model_registry.update_model_state(
                     model_id, ModelState.deployable, error=f"The {backend_type} pod on {node} did not start")
+                return
+            try:
+                await self.keep_shared_pod_limit(backend_type, node)
+            except (gpu_holds.HoldError, GpuLimitError) as e:
+                llm_model_registry.update_model_state(model_id, ModelState.deployable, error=str(e))
                 return
             port = llm_backend_types.require(backend_type).port
             async with httpx.AsyncClient(timeout=self.SHARED_LOAD_TIMEOUT) as http:

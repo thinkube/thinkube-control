@@ -13,6 +13,11 @@ RUN git clone https://github.com/Project-HAMi/HAMi-core.git /hami \
     && cd /hami && git checkout ${HAMI_CORE_COMMIT} \
     && mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j8 \
     && test -f /hami/build/libvgpu.so
+# The tool that changes a running pod's limit (hami/gpu_limit_set.c), static so that it runs in any pod's image
+COPY hami/gpu_limit_set.c /hami/thinkube/gpu_limit_set.c
+RUN gcc -O2 -static -I/usr/local/cuda/include -I/hami/src -I/hami/build/config \
+        -o /hami/build/gpu-limit-set /hami/thinkube/gpu_limit_set.c -lpthread \
+    && test -x /hami/build/gpu-limit-set
 
 # Use optimized base image with common dependencies from library
 FROM ${CONTAINER_REGISTRY}/library/python-base:3.12-slim
@@ -23,7 +28,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --from=hami /hami/build/libvgpu.so /opt/hami/libvgpu.so
+COPY --from=hami /hami/build/libvgpu.so /hami/build/gpu-limit-set /opt/hami/
 
 # Copy application code
 COPY app /app/app

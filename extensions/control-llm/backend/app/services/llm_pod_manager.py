@@ -40,8 +40,13 @@ _SLUG_MAX = 40
 # The memory-backed /dev/shm of a pod on several GPUs.
 SHM_VOLUME = "dshm"
 SHM_SIZE = "2Gi"
-# The volume the GPU memory limit's library is copied into
+# The volume the GPU memory limit's library is copied into, and the init container that copies it
 GPU_LIMIT_VOLUME = "gpu-limit"
+GPU_LIMIT_INIT = "gpu-limit"
+
+
+class GpuLimitError(Exception):
+    """The GPU memory limit of a running pod could not be changed; the message says why."""
 
 
 def model_slug(model_id: str) -> str:
@@ -551,7 +556,7 @@ class LLMPodManager:
                 mount = client.V1VolumeMount(name=GPU_LIMIT_VOLUME, mount_path=gpu_limit["mount_path"])
                 init = list(pod_template.spec.init_containers or [])
                 init.append(client.V1Container(
-                    name="gpu-limit", image=gpu_limit["image"], command=gpu_limit["command"], volume_mounts=[mount],
+                    name=GPU_LIMIT_INIT, image=gpu_limit["image"], command=gpu_limit["command"], volume_mounts=[mount],
                     resources=client.V1ResourceRequirements(limits={"cpu": "100m", "memory": "64Mi"}),
                 ))
                 pod_template.spec.init_containers = init
@@ -1090,6 +1095,41 @@ class LLMPodManager:
         if (dep.spec.replicas or 0) < 1:
             return False, None
         return True, (dep.metadata.annotations or {}).get(gpu_holds.HOLD_ANNOTATION)
+
+    def set_gpu_limit(self, backend_type: str, node_name: str, command: List[str]) -> bool:
+        """Run in the running pod of a node's pod that serves several models the command that sets its processes'
+        GPU memory limit (the Scheduler's gpu_limit "set", for the memory its hold has now). False when the pod was
+        started without a limit, so that there is none to change. GpuLimitError, with the command's own output,
+        when the pod does not run or the limit could not be set."""
+        from kubernetes import client, config as k8s_config
+        from kubernetes.stream import stream
+
+        try:
+            k8s_config.load_incluster_config()
+        except k8s_config.ConfigException:
+            k8s_config.load_kube_config()
+        namespace = self._get_namespace(backend_type)
+        found = self._find_pod_for_deployment(namespace, self._pod_selector(backend_type, node_name, None))
+        if found is None:
+            raise GpuLimitError(f"the {backend_type} pod on {node_name} does not run, so its GPU memory limit "
+                                f"could not be set")
+        v1 = client.CoreV1Api()
+        pod = v1.read_namespaced_pod(found[1], namespace)
+        if not any(c.name == GPU_LIMIT_INIT for c in pod.spec.init_containers or []):
+            logger.info(f"The {backend_type} pod on {node_name} was started without a GPU memory limit")
+            return False
+        answer = stream(v1.connect_get_namespaced_pod_exec, found[1], namespace,
+                        container=pod.spec.containers[0].name, command=command,
+                        stderr=True, stdin=False, stdout=True, tty=False, _preload_content=False)
+        answer.run_forever(timeout=60)
+        output = (answer.read_stdout() or "") + (answer.read_stderr() or "")
+        code = answer.returncode
+        answer.close()
+        if code != 0:
+            raise GpuLimitError(f"the GPU memory limit of the {backend_type} pod on {node_name} could not be set "
+                                f"(exit {code}): {output.strip()}")
+        logger.info(f"The {backend_type} pod on {node_name}: {output.strip()}")
+        return True
 
     def shared_holds(self) -> List[Tuple[str, str, str]]:
         """(backend type, node, hold id) of every running pod that serves several models and has a hold."""

@@ -13,7 +13,9 @@ def test_a_hold_of_part_of_a_gpu_gives_its_memory_as_the_limit(monkeypatch):
     monkeypatch.setattr(gpu_limit, "_image", IMAGE)
     found = gpu_limit.settings(24.5)
     assert found["image"] == IMAGE
-    assert found["command"] == ["cp", "/opt/hami/libvgpu.so", "/thinkube-gpu-limit/libvgpu.so"]
+    assert found["command"] == ["cp", "/opt/hami/libvgpu.so", "/opt/hami/gpu-limit-set", "/thinkube-gpu-limit/"]
+    assert found["set"] == ["/thinkube-gpu-limit/gpu-limit-set", "/thinkube-gpu-limit/memory.cache",
+                            "25088"]
     assert found["mount_path"] == "/thinkube-gpu-limit"
     assert found["env"]["LD_PRELOAD"] == "/thinkube-gpu-limit/libvgpu.so"
     assert found["env"]["CUDA_DEVICE_MEMORY_LIMIT"] == "25088m"

@@ -406,7 +406,7 @@ class LLMModelRegistry:
         from app.services import gpu_holds
         from app.services.llm_gpu_tracker import llm_gpu_tracker
         from app.services.llm_lifecycle import llm_lifecycle
-        from app.services.llm_pod_manager import llm_pod_manager
+        from app.services.llm_pod_manager import GpuLimitError, llm_pod_manager
 
         for started in await asyncio.to_thread(llm_pod_manager.start_again):
             if "model" in started:
@@ -431,6 +431,11 @@ class LLMModelRegistry:
                 # Smaller only: a model's load asks for the larger amount itself, before it loads
                 if fitted < hold["gpu_memory_gb"] - 0.05:
                     await gpu_holds.resize(hold_id, fitted)
+                    # Its processes keep to the smaller hold too
+                    try:
+                        await llm_lifecycle.keep_shared_pod_limit(backend_type, node)
+                    except GpuLimitError as e:
+                        logger.warning(f"The {backend_type} pod on {node}: {e}")
             await asyncio.to_thread(llm_pod_manager.end_orphan_holds)
         except gpu_holds.HoldError as e:
             # Tried again at the next poll
