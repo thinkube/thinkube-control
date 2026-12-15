@@ -121,9 +121,9 @@ def test_a_part_on_the_vllm_engine_counts_its_engines_cache_and_work_once_with_i
     MODELS["meep/linker"] = first
     try:
         # A second part on the same base runs on the engine that holds it already
-        chat = NS(id="meep/chat", base_model="FacebookAI/xlm-roberta-large", weight_bytes=0,
+        chat = NS(id="meep/chat", base_model="FacebookAI/xlm-roberta-large", weight_bytes=GIB // 50,
                   base_weight_bytes=GIB // 2, base_engine_bytes=11 * GIB)
-        assert lifecycle._shared_memory(chat, "tkamd2") == pytest.approx(0.0, abs=0.01)
+        assert lifecycle._shared_memory(chat, "tkamd2") == pytest.approx(0.02, abs=0.01)
     finally:
         del MODELS["meep/linker"]
 
